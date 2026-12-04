@@ -153,9 +153,11 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
 
     // 订阅内容来自远端，交给内核前必须做白名单过滤：
     // 只保留代理节点与分流所需的最小键，剥离外部控制/局域网监听/危险脚本等面。
+    // 不含 dns：订阅里的 dns 常依赖 GeoIP MMDB（需联网下载），
+    // 剥离后用系统默认 DNS，避免内核启动被外网下载卡住。
     private val SAFE_TOP_KEYS = setOf(
         "proxies", "proxy-groups", "rules", "rule-providers",
-        "mode", "log-level", "dns", "tun", "ip-cidr"
+        "mode", "log-level", "tun", "ip-cidr"
     )
     private val DANGEROUS_KEYWORDS = listOf(
         "external-controller", "external-ui", "allow-lan", "bind-address",
@@ -167,8 +169,6 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         val out = StringBuilder()
         out.appendLine("# 由 Pixiv Client 生成，已做安全过滤")
         out.appendLine("mixed-port: $port")
-        out.appendLine("mode: rule")
-        out.appendLine("log-level: info")
         out.appendLine("allow-lan: false")
         out.appendLine("bind-address: '127.0.0.1'")
 
