@@ -59,7 +59,7 @@ class ClashManager extends ChangeNotifier {
   ClashManager(this.prefs, {Dio? dio})
       : _dio = dio ?? Dio(BaseOptions(
           connectTimeout: const Duration(seconds: 15),
-          receiveTimeout: const Duration(seconds: 20),
+          receiveTimeout: const Duration(seconds: 45),
           headers: {'User-Agent': 'Clash-for-Windows/0.20.0'},
           validateStatus: (s) => s != null && s < 400,
         ));
@@ -83,7 +83,7 @@ class ClashManager extends ChangeNotifier {
   /// 启动内置 mihomo 内核（把订阅 YAML 交给原生层）
   Future<bool> startCore() async {
     if (_rawProfile == null || _rawProfile!.isEmpty) {
-      error = '订阅为空，先刷新订阅';
+      error = '未找到缓存订阅，先拉取订阅或检查网络';
       notifyListeners();
       return false;
     }
@@ -144,7 +144,7 @@ class ClashManager extends ChangeNotifier {
       _applyRaw(text);
       return true;
     } catch (e) {
-      error = e.toString();
+      error = '订阅拉取失败，可检查网络；已缓存的订阅仍可用于启动内核（$e）';
       notifyListeners();
       return false;
     } finally {

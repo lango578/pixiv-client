@@ -47,7 +47,7 @@ class SettingsScreen extends StatelessWidget {
             subtitle: Text(
               clash.subscriptionUrl.isEmpty
                   ? '未配置（可在代码中内置 https 链接）'
-                  : clash.subscriptionUrl,
+                  : _maskSubscriptionUrl(clash.subscriptionUrl),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -66,9 +66,9 @@ class SettingsScreen extends StatelessWidget {
               child: Text(clash.error!,
                   style: const TextStyle(fontSize: 11, color: Colors.red)),
             ),
-          if (clash.nodes.isNotEmpty)
-            Column(
-              children: [
+          Column(
+            children: [
+              if (clash.nodes.isNotEmpty) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                   child: Row(
@@ -119,35 +119,36 @@ class SettingsScreen extends StatelessWidget {
                     }
                   },
                 ),
-                ListTile(
-                  leading: Icon(
-                    clash.coreRunning ? Icons.power_settings_new : Icons.play_circle_outline,
-                    color: clash.coreRunning ? Colors.green : AppTheme.primary,
-                  ),
-                  title: Text(clash.coreRunning ? '内置内核运行中' : '启动内置内核'),
-                  subtitle: Text(
-                    clash.coreRunning
-                        ? 'mihomo 已监听 ${clash.mixedPort}'
-                        : '用内置 mihomo 直接跑 vless/trojan 节点，无需外部 Clash',
-                  ),
-                  trailing: TextButton(
-                    onPressed: () async {
-                      if (clash.coreRunning) {
-                        await clash.stopCore();
-                      } else {
-                        final ok = await clash.startCore();
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                            content: Text(ok ? '内核已启动' : '内核启动失败：${clash.error ?? "未知"}'),
-                          ));
-                        }
-                      }
-                    },
-                    child: Text(clash.coreRunning ? '停止' : '启动'),
-                  ),
-                ),
               ],
-            ),
+              ListTile(
+                leading: Icon(
+                  clash.coreRunning ? Icons.power_settings_new : Icons.play_circle_outline,
+                  color: clash.coreRunning ? Colors.green : AppTheme.primary,
+                ),
+                title: Text(clash.coreRunning ? '内置内核运行中' : '启动内置内核'),
+                subtitle: Text(
+                  clash.coreRunning
+                      ? 'mihomo 已监听 ${clash.mixedPort}'
+                      : '用内置 mihomo 直接跑 vless/trojan 节点，无需外部 Clash',
+                ),
+                trailing: TextButton(
+                  onPressed: () async {
+                    if (clash.coreRunning) {
+                      await clash.stopCore();
+                    } else {
+                      final ok = await clash.startCore();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(ok ? '内核已启动' : '内核启动失败：${clash.error ?? "未知"}'),
+                        ));
+                      }
+                    }
+                  },
+                  child: Text(clash.coreRunning ? '停止' : '启动'),
+                ),
+              ),
+            ],
+          ),
 
           // ---- 加速 ----
           _Section(title: '网络加速（内置）'),
@@ -243,6 +244,13 @@ class SettingsScreen extends StatelessWidget {
           const SizedBox(height: 40),
         ],
       ),
+    );
+  }
+
+  String _maskSubscriptionUrl(String url) {
+    return url.replaceAllMapped(
+      RegExp(r'(token=)[^&#\s]+', caseSensitive: false),
+      (m) => '${m.group(1)}****',
     );
   }
 
