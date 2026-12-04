@@ -9,6 +9,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.ZipFile
 
 /**
  * 内置 mihomo (Clash Meta) 内核桥。
@@ -55,6 +56,37 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         }
     }
 
+    // 现代 AGP 默认把 .so 压缩在 APK 内（extractNativeLibs=false），
+    // nativeLibraryDir 为空，需直接从 base.apk 解压出可执行文件。
+    private fun extractCoreFromApk(ctx: Context, dest: File): Boolean {
+        return try {
+            val apkPath = ctx.applicationInfo.sourceDir
+            val abis = mutableListOf<String>()
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                android.os.Build.SUPPORTED_ABIS.forEach { abis.add(it) }
+            }
+            abis.add("arm64-v8a")
+            abis.add("x86_64")
+            ZipFile(apkPath).use { zf ->
+                for (abi in abis) {
+                    val entryName = "lib/$abi/libmihomo.so"
+                    val entry = zf.getEntry(entryName) ?: continue
+                    zf.getInputStream(entry).use { input ->
+                        FileOutputStream(dest).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    emit("内核 ABI: $abi")
+                    return true
+                }
+            }
+            false
+        } catch (e: Throwable) {
+            emit("APK 解压内核失败: ${e.message}")
+            false
+        }
+    }
+
     private fun startCore(configYaml: String, mixedPort: Int): Boolean {
         val ctx = context ?: return false
         if (running) stopCore()
@@ -62,14 +94,27 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         val workDir = File(ctx.filesDir, "mihomo")
         if (!workDir.exists()) workDir.mkdirs()
 
-        // 1. 取得可执行内核：优先 nativeLibraryDir 的 libmihomo.so
+        // 1. 取得可执行内核：三路回退
+        //    a) 系统已提取到 nativeLibraryDir
+        //    b) 直接从 base.apk 的 lib/<abi>/libmihomo.so 解压（现代 AGP 默认不落地）
+        //    c) 之前已缓存的可执行文件
         val exe = File(workDir, "mihomo")
         val fromLib = File(ctx.applicationInfo.nativeLibraryDir, "libmihomo.so")
-        if (fromLib.exists()) {
-            fromLib.copyTo(exe, overwrite = true)
-        } else if (!exe.exists()) {
-            emit("内核文件缺失: ${fromLib.absolutePath}")
-            return false
+        when {
+            fromLib.exists() -> {
+                emit("内核来源: nativeLibraryDir")
+                fromLib.copyTo(exe, overwrite = true)
+            }
+            extractCoreFromApk(ctx, exe) -> {
+                emit("内核来源: APK 解压")
+            }
+            exe.exists() -> {
+                emit("内核来源: 已缓存")
+            }
+            else -> {
+                emit("内核文件缺失，无法启动")
+                return false
+            }
         }
         exe.setExecutable(true, false)
 
