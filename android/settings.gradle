@@ -1,20 +1,18 @@
 pluginManagement {
-    def flutterSdkPath = {
-        def props = new Properties()
-        def lp = file("local.properties")
-        if (lp.exists()) {
-            lp.withInputStream { props.load(it) }
-        }
-        def sdk = props.getProperty("flutter.sdk")
-        if (sdk == null || sdk.isEmpty()) {
-            sdk = System.getenv("FLUTTER_ROOT")
-        }
-        if (sdk == null || sdk.isEmpty()) {
-            throw new GradleException("请在 android/local.properties 配置 flutter.sdk，或设置 FLUTTER_ROOT")
-        }
-        return sdk.replace('\\\\', '\\').replace('\\', '/')
+    def props = new Properties()
+    def lp = new File(settingsDir, 'local.properties')
+    if (lp.exists()) {
+        lp.withInputStream { props.load(it) }
     }
-    includeBuild("${flutterSdkPath}/packages/flutter_tools/gradle")
+    def sdk = props.getProperty('flutter.sdk')
+    if (sdk == null || sdk.trim().isEmpty()) {
+        sdk = System.getenv('FLUTTER_ROOT')
+    }
+    if (sdk == null || sdk.trim().isEmpty()) {
+        throw new GradleException("Flutter SDK not found. Set flutter.sdk in android/local.properties or FLUTTER_ROOT env.")
+    }
+    sdk = sdk.replace('\\\\', '\\').replace('\\', '/')
+    includeBuild("${sdk}/packages/flutter_tools/gradle")
 
     repositories {
         google()
