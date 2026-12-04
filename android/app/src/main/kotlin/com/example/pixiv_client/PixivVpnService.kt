@@ -53,7 +53,9 @@ class PixivVpnService : VpnService() {
     }
 
     private var tunInterface: ParcelFileDescriptor? = null
-    private val executor = Executors.newCachedThreadPool()
+    // 固定小线程池：CachedThreadPool 在包洪泛下会无限建线程导致 OOM
+    private val executor = Executors.newFixedThreadPool(4)
+    private val pumpStarted = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
     @Volatile
     private var running = false
     private val connections = ConcurrentHashMap<Long, SocketChannel>()
@@ -115,10 +117,10 @@ class PixivVpnService : VpnService() {
             while (running) {
                 val n = input.read(buffer)
                 if (n <= 0) continue
-                val packet = buffer.copyOf(n)
-                executor.submit { handlePacket(packet) }
+                // 同步处理，禁止每个包都 submit（CachedThreadPool 会无限建线程导致 OOM）
+                handlePacket(buffer.copyOf(n))
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             if (running) Log.e(TAG, "TUN 读取异常: ${e.message}")
         }
     }
@@ -147,10 +149,13 @@ class PixivVpnService : VpnService() {
                 if (payload.isNotEmpty() && channel.isConnected) {
                     try {
                         channel.write(ByteBuffer.wrap(payload))
-                        // 回程：从 socket 读数据写回 TUN（简化回环，生产需构造 IP 头）
-                        executor.submit { pumpBack(channel, srcIp, sport, dport) }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "转发失败: ${e.message}")
+                        // 每个连接只启动一次回程循环，避免每个包建线程导致 OOM
+                        val started = pumpStarted.add(key)
+                        if (started && executor is java.util.concurrent.ThreadPoolExecutor) {
+                            executor.execute { pumpBack(channel, srcIp, sport, dport) }
+                        }
+                    } catch (e: Throwable) {
+                        try { Log.w(TAG, "转发失败: ${e.message}") } catch (_: Throwable) {}
                     }
                 }
             }
@@ -212,9 +217,10 @@ class PixivVpnService : VpnService() {
     private fun stopVpn() {
         running = false
         isRunning = false
-        connections.values.forEach { try { it.close() } catch (_: Exception) {} }
+        connections.values.forEach { try { it.close() } catch (_: Throwable) {} }
         connections.clear()
-        try { tunInterface?.close() } catch (_: Exception) {}
+        pumpStarted.clear()
+        try { tunInterface?.close() } catch (_: Throwable) {}
         tunInterface = null
         stopForeground(true)
         stopSelf()
