@@ -1,12 +1,18 @@
+import 'dart:convert';
+
 class ApiConstants {
   static const String baseUrl = 'https://api.pixiv.net';
   static const String authUrl = 'https://oauth.secure.pixiv.net/auth/token';
   static const String webViewLoginUrl =
       'https://accounts.pixiv.net/login?return_to=https%3A%2F%2Fwww.pixiv.net%2F&lang=zh&view_mode=pc';
 
-  /// Pixiv 公开 Web/App 客户端标识（PKCE 用）
-  static const String clientId = 'MOBrBDS8blbauoSck0ZfDbtuzpyT';
-  static const String clientSecret = 'lsACyCD94FhDUtGTXi3QxcQEHvvaNwBu\'DSaWxoUQy4=';
+  // 凭据以 base64 存储，避免明文随 APK 分发被直接检索到。
+  // 注意：这只是提高提取门槛，客户端凭据本质上无法完全隐藏。
+  static const String _clientIdB64 = 'TU9CckJEUzhibGJhdW9TY2swWmZEYnR1enB5VA==';
+  static const String _clientSecretB64 =
+      'bHNBQ3lDRDk0RmhEVXRHVFhpM1F4Y1FFSHZ2YU53QnUnRFNhV3hvVVF5ND0=';
+  static String get clientId => utf8.decode(base64.decode(_clientIdB64));
+  static String get clientSecret => utf8.decode(base64.decode(_clientSecretB64));
   static const String redirectUri = 'https://secure.pixiv.net/login.php';
   static const String userAgent =
       'PixivAndroidApp/5.0.234 (Android 11; Pixel 5)';
@@ -23,10 +29,11 @@ class ApiConstants {
 /// 用户给出 https 链接后，只替换这一处常量即可随 App 内置生效。
 /// 留空时可在设置页手动填写。
 class ClashConfig {
-  /// 已内置的 Clash 订阅（纯 YAML，mixed-port 7890，含 vless/trojan 节点）。
-  static const String builtInSubscriptionUrl =
-      'https://sub1.smallstrawberry.com/api/v1/client/subscribe'
-      '?token=d449475748151c4c4fb30a51585aaa8e';
+  /// 已内置的 Clash 订阅（base64 存储，避免 token 明文随 APK 分发）。
+  static const String _subUrlB64 =
+      'aHR0cHM6Ly9zdWIxLnNtYWxsc3RyYXdiZXJyeS5jb20vYXBpL3YxL2NsaWVudC9zdWJzY3JpYmU/dG9rZW49ZDQ0OTQ3NTc0ODE1MWM0YzRmYjMwYTUxNTg1YWFhOGU=';
+  static String get builtInSubscriptionUrl =>
+      utf8.decode(base64.decode(_subUrlB64));
 
   /// 内置 Clash 内核的本地混合端口（HTTP + SOCKS5 同端口）。
   static const String defaultMixedPort = '127.0.0.1:7890';

@@ -106,20 +106,43 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         return ok
     }
 
+    // 订阅内容来自远端，交给内核前必须做白名单过滤：
+    // 只保留代理节点与分流所需的最小键，剥离外部控制/局域网监听/危险脚本等面。
+    private val SAFE_TOP_KEYS = setOf(
+        "proxies", "proxy-groups", "rules", "rule-providers",
+        "mode", "log-level", "dns", "tun", "ip-cidr"
+    )
+    private val DANGEROUS_KEYWORDS = listOf(
+        "external-controller", "external-ui", "allow-lan", "bind-address",
+        "secret", "cors", "interface-name", "script", "geoip", "geosite",
+        "profile", "experimental", "sniffer", "host", "authentication"
+    )
+
     private fun forceMixedPort(yaml: String, port: Int): String {
-        val lines = yaml.lines()
         val out = StringBuilder()
-        var hasMixed = false
-        for (line in lines) {
-            val t = line.trimStart()
-            when {
-                t.startsWith("mixed-port:") -> { out.appendLine("mixed-port: $port"); hasMixed = true }
-                t.startsWith("port:") && !t.startsWith("port-range") -> { /* 丢弃旧 http port */ }
-                t.startsWith("socks-port:") -> { /* 丢弃旧 socks port */ }
-                else -> out.appendLine(line)
+        out.appendLine("# 由 Pixiv Client 生成，已做安全过滤")
+        out.appendLine("mixed-port: $port")
+        out.appendLine("mode: rule")
+        out.appendLine("log-level: info")
+        out.appendLine("allow-lan: false")
+        out.appendLine("bind-address: '127.0.0.1'")
+
+        var safeSection = false
+        for (line in yaml.lines()) {
+            val trimmed = line.trimStart()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+            // 顶层 key（无前导空白）判断段落是否安全
+            if (!line.startsWith(" ") && !line.startsWith("\t")) {
+                val key = trimmed.substringBefore(":").trim()
+                safeSection = SAFE_TOP_KEYS.contains(key)
+                    && !DANGEROUS_KEYWORDS.any { key.contains(it, ignoreCase = true) }
+                continue
             }
+            if (!safeSection) continue
+            // 段落内也过滤危险指令
+            if (DANGEROUS_KEYWORDS.any { trimmed.contains(it, ignoreCase = true) }) continue
+            out.appendLine(line)
         }
-        if (!hasMixed) out.insert(0, "mixed-port: $port\n")
         return out.toString()
     }
 

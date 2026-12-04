@@ -134,7 +134,11 @@ class PixivClient {
       'include_policy': 'true',
     };
     final r = await _authDio().post('/auth/token', data: body);
-    return _saveTokens(r.data as Map<String, dynamic>);
+    // 校验通过（拿到有效令牌）后才由 _saveTokens 写盘；
+    // 响应缺 refresh_token 时沿用本次传入的 token。
+    final data = Map<String, dynamic>.from(r.data as Map);
+    data.putIfAbsent('refresh_token', () => refreshToken);
+    return _saveTokens(data);
   }
 
   Dio _authDio() {
@@ -338,13 +342,25 @@ class PixivClient {
 
   /// 由 ClashManager 驱动：把 Pixiv 流量指向本机 Clash mixed-port。
   /// Clash 内核按订阅规则决定节点，Dart 只负责域名分流。
+  /// 只允许本机回环地址作为代理目标，防止把 Pixiv 流量导向远程恶意代理。
+  static bool _isLoopback(String h) {
+    final lower = h.toLowerCase().trim();
+    return lower == 'localhost' ||
+        lower == '127.0.0.1' ||
+        lower.startsWith('127.') ||
+        lower == '::1' ||
+        lower == '[::1]';
+  }
+
   Future<void> useClashMixedPort({
     required String host,
     required int port,
     bool enabled = true,
   }) async {
+    // 内核就跑在本机，强制回环，忽略任何远程主机配置
+    final safeHost = _isLoopback(host) ? host : '127.0.0.1';
     _accelerate = enabled;
-    _proxyHost = host;
+    _proxyHost = safeHost;
     _proxyPort = port;
     _prefs ??= await SharedPreferences.getInstance();
     await _prefs!.setBool(PrefKeys.accelerateEnabled, enabled);
@@ -361,7 +377,9 @@ class PixivClient {
     int? proxyPort,
   }) async {
     _accelerate = enabled;
-    if (proxyHost != null) _proxyHost = proxyHost;
+    if (proxyHost != null) {
+      _proxyHost = _isLoopback(proxyHost) ? proxyHost : '127.0.0.1';
+    }
     if (proxyPort != null) _proxyPort = proxyPort;
     _prefs ??= await SharedPreferences.getInstance();
     await _prefs!.setBool(PrefKeys.accelerateEnabled, enabled);
@@ -388,14 +406,13 @@ class PixivClient {
             ? 'PROXY $_proxyHost:$_proxyPort'
             : HttpClient.findProxyFromEnvironment(uri);
       };
-      client.badCertificateCallback = (_, __, ___) => true;
+      // SOCKS/HTTP 代理只做隧道转发，TLS 仍由两端校验，绝不关闭证书校验。
       return client;
     });
     _dio.httpClientAdapter = adapter;
     _imageDio.httpClientAdapter = IOHttpClientAdapter(createHttpClient: () {
       final c = HttpClient();
       c.findProxy = (uri) => 'PROXY $_proxyHost:$_proxyPort';
-      c.badCertificateCallback = (_, __, ___) => true;
       return c;
     });
   }

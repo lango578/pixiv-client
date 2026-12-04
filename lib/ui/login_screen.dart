@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/client.dart';
-import '../core/constants.dart';
 import '../core/vpn_bridge.dart';
 import 'theme.dart';
 
@@ -39,8 +37,8 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       final client = context.read<PixivClient>();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(PrefKeys.refreshToken, token);
+      // 先用 token 换取有效令牌，校验通过后才由 client 内部持久化；
+      // 无效 token 不再写盘（修复：校验前落盘）。
       await client.loginWithRefreshToken(token);
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
