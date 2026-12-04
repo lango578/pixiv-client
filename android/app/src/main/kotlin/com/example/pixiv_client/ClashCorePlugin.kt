@@ -166,6 +166,18 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
     )
 
     private fun forceMixedPort(yaml: String, port: Int): String {
+        // 占位节点（server: 0.0.0.0）必须剔除：内核 url-test 会把它当"最快"选中，
+        // 导致所有流量 dial 0.0.0.0:443 失败（首页一直加载不出来的真正原因）。
+        val badNames = mutableSetOf<String>()
+        // 订阅里节点名可能用单引号或双引号，两种都要匹配
+        val nameRegex = Regex("name:\\s*['\"]([^'\"]+)['\"]")
+        for (line in yaml.lines()) {
+            if (line.contains("server: 0.0.0.0") || line.contains("server: '0.0.0.0'")) {
+                nameRegex.find(line)?.groupValues?.get(1)?.let { badNames.add(it) }
+            }
+        }
+        emit("剔除占位节点: ${badNames.size} 个")
+
         val out = StringBuilder()
         out.appendLine("# 由 Pixiv Client 生成，已做安全过滤")
         out.appendLine("mixed-port: $port")
@@ -176,27 +188,32 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         for (line in yaml.lines()) {
             val trimmed = line.trimStart()
             if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
-            // 顶层 key（无前导空白）判断段落是否安全
             if (!line.startsWith(" ") && !line.startsWith("\t")) {
                 val key = trimmed.substringBefore(":").trim()
                 safeSection = SAFE_TOP_KEYS.contains(key)
                     && !DANGEROUS_KEYWORDS.any { key.contains(it, ignoreCase = true) }
-                // 安全的顶层 key 必须写回，否则子项会悬空导致 YAML 解析失败
                 if (safeSection) out.appendLine(trimmed)
                 continue
             }
             if (!safeSection) continue
-            // 段落内也过滤危险指令
             if (DANGEROUS_KEYWORDS.any { trimmed.contains(it, ignoreCase = true) }) continue
             var outLine = line
-            // 订阅的 url-test / fallback 组常用 gstatic 测速，国内不可达会选到坏节点。
-            // 改成国内可达的探测地址并缩短探测间隔，让内核自动选最快节点。
-            if (outLine.contains("gstatic.com/generate_204")) {
-                outLine = outLine.replace("gstatic.com/generate_204", "223.5.5.5")
+            // 删掉 proxies 段里的占位节点整行（单引号或双引号）
+            if (badNames.any {
+                outLine.contains("name: '$it'") || outLine.contains("name: \"$it\"")
+            }) continue
+            // 从 proxy-group 的 proxies 列表里删掉占位节点名（单引号或双引号）
+            for (bad in badNames) {
+                for (q in listOf("'", "\"")) {
+                    val n = "$q$bad$q"
+                    outLine = outLine.replace("$n, ", "")
+                        .replace(", $n", "")
+                        .replace(n, "")
+                }
             }
-            if (outLine.contains("interval:")) {
-                outLine = outLine.replace(Regex("interval:\\s*\\d+"), "interval: 300")
-            }
+            // gstatic 测速国内不可达，换成国内地址；缩短探测间隔
+            outLine = outLine.replace("gstatic.com/generate_204", "223.5.5.5")
+            outLine = outLine.replace(Regex("interval:\\s*\\d+"), "interval: 300")
             out.appendLine(outLine)
         }
         return out.toString()
