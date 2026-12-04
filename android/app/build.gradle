@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace "com.example.pixiv_client"
-    compileSdk 35
+    compileSdk 36
 
     ndkVersion "25.1.8937393"
 
@@ -22,7 +22,7 @@ android {
     defaultConfig {
         applicationId "com.example.pixiv_client"
         minSdkVersion 21
-        targetSdk 35
+        targetSdk 36
         versionCode 1
         versionName "1.0.0"
     }
