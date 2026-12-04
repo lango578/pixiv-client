@@ -11,7 +11,6 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.InetSocketAddress
@@ -82,7 +81,6 @@ class PixivVpnService : VpnService() {
             .addAddress("10.8.0.2", 24)
             .addRoute("0.0.0.0", 0)
             .addDnsServer("1.1.1.1")
-            .setForeground(true)
 
         // 只接管本 App，避免影响系统其它应用
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -223,8 +221,14 @@ class PixivVpnService : VpnService() {
         }
         val intent = packageManager.getLaunchIntentForPackage(packageName)
         val pi = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_vpn_ic)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        return builder
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Pixiv 加速运行中")
             .setContentText("隧道已建立 · 点击返回应用")
             .setContentIntent(pi)
