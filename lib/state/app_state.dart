@@ -7,6 +7,14 @@ import '../core/download_manager.dart';
 import '../core/vpn_bridge.dart';
 import '../models/illust.dart';
 
+String _loopbackOrLocal(String host) {
+  final h = host.toLowerCase().trim();
+  return (h == 'localhost' || h == '127.0.0.1' || h.startsWith('127.') ||
+          h == '::1' || h == '[::1]')
+      ? host
+      : '127.0.0.1';
+}
+
 class AppState extends ChangeNotifier {
   AppState(this.client, this.downloads, this.prefs);
 
@@ -39,7 +47,7 @@ class AppState extends ChangeNotifier {
   }) {
     final s = AppState(client, downloads, prefs)
       ..accelerateMode = AccelerateModeX.from(prefs.getString(PrefKeys.accelerateMode))
-      ..proxyHost = prefs.getString(PrefKeys.proxyHost) ?? ''
+      ..proxyHost = _loopbackOrLocal(prefs.getString(PrefKeys.proxyHost) ?? '')
       ..proxyPort = prefs.getInt(PrefKeys.proxyPort) ?? 10809;
     s._listenVpn();
     return s;
@@ -67,12 +75,14 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setProxy({required String host, required int port}) async {
-    proxyHost = host;
+    // 内核与 VPN 都跑在本机，强制回环，禁止把流量导向远程代理
+    final safe = _loopbackOrLocal(host);
+    proxyHost = safe;
     proxyPort = port;
-    await prefs.setString(PrefKeys.proxyHost, host);
+    await prefs.setString(PrefKeys.proxyHost, safe);
     await prefs.setInt(PrefKeys.proxyPort, port);
     await client.setAcceleration(enabled: accelerateMode != AccelerateMode.off,
-        proxyHost: host, proxyPort: port);
+        proxyHost: safe, proxyPort: port);
     notifyListeners();
   }
 
