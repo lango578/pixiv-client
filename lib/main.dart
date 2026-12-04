@@ -30,7 +30,8 @@ void main() async {
   // 恢复加速配置：Clash mixed-port 优先（订阅已内置时）
   final host = prefs.getString(PrefKeys.proxyHost) ?? '';
   final port = prefs.getInt(PrefKeys.proxyPort) ?? 10809;
-  if (prefs.getBool(PrefKeys.accelerateEnabled) ?? true) {
+  // 默认直连，只有用户显式开启过加速才恢复代理配置
+  if (prefs.getBool(PrefKeys.accelerateEnabled) ?? false) {
     client.setAcceleration(enabled: true, proxyHost: host, proxyPort: port);
     if (AccelerateModeX.from(prefs.getString(PrefKeys.accelerateMode)) ==
         AccelerateMode.vpn) {

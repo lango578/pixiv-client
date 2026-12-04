@@ -61,7 +61,8 @@ class PixivClient {
         userId: p.getInt(PrefKeys.userId),
       );
     }
-    _accelerate = p.getBool(PrefKeys.accelerateEnabled) ?? true;
+    // 默认直连：内核未启动时若默认开代理，会导致所有请求 Connection refused。
+    _accelerate = p.getBool(PrefKeys.accelerateEnabled) ?? false;
     _proxyHost = p.getString(PrefKeys.proxyHost);
     _proxyPort = p.getInt(PrefKeys.proxyPort) ?? 10809;
     await applyProxy();

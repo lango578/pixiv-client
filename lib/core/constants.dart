@@ -67,7 +67,7 @@ extension AccelerateModeX on AccelerateMode {
   static AccelerateMode from(String? v) => switch (v) {
         'proxy' => AccelerateMode.proxy,
         'vpn' => AccelerateMode.vpn,
-        'off' => AccelerateMode.off,
-        _ => AccelerateMode.auto,
+        'auto' => AccelerateMode.auto,
+        _ => AccelerateMode.off,
       };
 }
