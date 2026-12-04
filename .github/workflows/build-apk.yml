@@ -38,8 +38,15 @@ jobs:
           chmod +x android/app/src/main/jniLibs/arm64-v8a/libmihomo.so
           ls -lh android/app/src/main/jniLibs/arm64-v8a/libmihomo.so
 
+      # 关键：把 sdk.dir 和 flutter.sdk 都写进 local.properties，
+      # settings.gradle 会读 flutter.sdk 来 includeBuild flutter_tools/gradle。
       - name: Configure local.properties
-        run: echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+        run: |
+          FLUTTER_SDK_DIR="$(dirname "$(dirname "$(which flutter)")")"
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+          echo "flutter.sdk=$FLUTTER_SDK_DIR" >> android/local.properties
+          echo "FLUTTER_SDK_DIR=$FLUTTER_SDK_DIR"
+          cat android/local.properties
 
       - name: Flutter pub get
         run: flutter pub get
