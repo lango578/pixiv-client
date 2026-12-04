@@ -1,0 +1,32 @@
+pluginManagement {
+    def flutterSdkPath = {
+        def props = new Properties()
+        def lp = file("local.properties")
+        if (lp.exists()) {
+            lp.withInputStream { props.load(it) }
+        }
+        def sdk = props.getProperty("flutter.sdk")
+        if (sdk == null || sdk.isEmpty()) {
+            sdk = System.getenv("FLUTTER_ROOT")
+        }
+        if (sdk == null || sdk.isEmpty()) {
+            throw new GradleException("请在 android/local.properties 配置 flutter.sdk，或设置 FLUTTER_ROOT")
+        }
+        return sdk.replace('\\\\', '\\').replace('\\', '/')
+    }
+    includeBuild("${flutterSdkPath}/packages/flutter_tools/gradle")
+
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+plugins {
+    id "dev.flutter.flutter-plugin-loader" version "1.0.0"
+    id "com.android.application" version "9.1.1" apply false
+    id "org.jetbrains.kotlin.android" version "2.2.0" apply false
+}
+
+include ":app"

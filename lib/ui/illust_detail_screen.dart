@@ -1,0 +1,207 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:photo_view/photo_view.dart';
+import 'package:photo_view/photo_view_gallery.dart';
+import 'package:provider/provider.dart';
+
+import '../core/client.dart';
+import '../core/download_manager.dart';
+import '../models/illust.dart';
+import '../state/app_state.dart';
+import 'theme.dart';
+
+class IllustDetailScreen extends StatelessWidget {
+  final Illust illust;
+
+  const IllustDetailScreen({super.key, required this.illust});
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final client = context.read<PixivClient>();
+    final downloads = context.read<DownloadManager>();
+    final pages = illust.pages;
+    final saved = state.isBookmarked(illust);
+
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            pinned: true,
+            expandedHeight: 320,
+            backgroundColor: Colors.white,
+            foregroundColor: AppTheme.text,
+            flexibleSpace: FlexibleSpaceBar(
+              background: Stack(
+                fit: StackFit.expand,
+                children: [
+                  PhotoViewGallery.builder(
+                    scrollPhysics: const BouncingScrollPhysics(),
+                    builder: (ctx, i) => PhotoViewGalleryPageOptions(
+                      imageProvider: CachedNetworkImageProvider(
+                        pages[i].bestPreview,
+                        headers: client.imageHeaders(),
+                      ),
+                      minScale: PhotoViewComputedScale.contained,
+                      maxScale: PhotoViewComputedScale.covered * 3,
+                      heroAttributes: PhotoViewHeroAttributes(tag: 'illust-${illust.id}-$i'),
+                    ),
+                    itemCount: pages.length,
+                    loadingBuilder: (_, __) => const Center(
+                        child: CircularProgressIndicator(color: AppTheme.primary)),
+                  ),
+                  Positioned(
+                    top: 40,
+                    right: 12,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text('1/${pages.length}',
+                          style: const TextStyle(color: Colors.white, fontSize: 11)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 画师信息
+                  if (illust.user != null)
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 22,
+                          backgroundImage: illust.user!.profileImage != null
+                              ? CachedNetworkImageProvider(
+                                  illust.user!.profileImage!,
+                                  headers: client.imageHeaders())
+                              : null,
+                          backgroundColor: AppTheme.divider,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(illust.user!.name,
+                              style: const TextStyle(
+                                  fontSize: 15, fontWeight: FontWeight.bold)),
+                        ),
+                        OutlinedButton(
+                          onPressed: () => client.follow(illust.user!.id,
+                              add: !illust.user!.isFollowed),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppTheme.primary,
+                            side: const BorderSide(color: AppTheme.primary),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(18)),
+                            minimumSize: const Size(64, 32),
+                          ),
+                          child: Text(illust.user!.isFollowed ? '已关注' : '关注'),
+                        ),
+                      ],
+                    ),
+                  const SizedBox(height: 16),
+                  Text(illust.title,
+                      style: const TextStyle(
+                          fontSize: 20, fontWeight: FontWeight.bold)),
+                  if (illust.caption != null && illust.caption!.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(illust.caption!,
+                        style: const TextStyle(
+                            fontSize: 13, color: AppTheme.subtext, height: 1.5)),
+                  ],
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: illust.tags
+                        .map((t) => ActionChip(
+                              label: Text('#$t',
+                                  style: const TextStyle(fontSize: 11)),
+                              onPressed: () {},
+                              visualDensity: VisualDensity.compact,
+                            ))
+                        .toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Icon(Icons.visibility_outlined,
+                          size: 16, color: AppTheme.subtext),
+                      const SizedBox(width: 4),
+                      Text('${illust.totalView}',
+                          style: const TextStyle(
+                              fontSize: 12, color: AppTheme.subtext)),
+                      const SizedBox(width: 16),
+                      Icon(Icons.favorite_border,
+                          size: 16, color: AppTheme.subtext),
+                      const SizedBox(width: 4),
+                      Text('${illust.totalBookmarks}',
+                          style: const TextStyle(
+                              fontSize: 12, color: AppTheme.subtext)),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            children: [
+              IconButton(
+                icon: Icon(saved ? Icons.favorite : Icons.favorite_border,
+                    color: saved ? Colors.pink : AppTheme.text),
+                onPressed: () => state.toggleBookmark(illust),
+                tooltip: '收藏',
+              ),
+              IconButton(
+                icon: const Icon(Icons.share_outlined),
+                onPressed: () {},
+                tooltip: '分享',
+              ),
+              const SizedBox(width: 8),
+              // 核心：下载按钮
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () async {
+                    await downloads.enqueueIllust(illust);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('已开始下载，完成后导出为 PDF'),
+                          action: SnackBarAction(
+                            label: '查看',
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.download, size: 18),
+                  label: Text('下载为 PDF (${pages.length} 页)'),
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(22)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

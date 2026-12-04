@@ -1,0 +1,414 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/illust.dart';
+import '../models/user.dart';
+import 'constants.dart';
+
+class AuthTokens {
+  final String accessToken;
+  final String refreshToken;
+  final DateTime expiresAt;
+  final int? userId;
+
+  const AuthTokens({
+    required this.accessToken,
+    required this.refreshToken,
+    required this.expiresAt,
+    this.userId,
+  });
+
+  bool get isExpired =>
+      DateTime.now().isAfter(expiresAt.subtract(const Duration(minutes: 2)));
+}
+
+/// Pixiv OAuth2 客户端（PKCE + Refresh Token 自动续期）
+class PixivClient {
+  PixivClient({Dio? dio, Dio? imageDio, SharedPreferences? prefs})
+      : _prefs = prefs,
+        _dio = dio ?? Dio(),
+        _imageDio = imageDio ?? Dio() {
+    _configure(_dio, withAuth: true);
+    _configure(_imageDio, withAuth: false);
+  }
+
+  final Dio _dio;
+  final Dio _imageDio;
+  SharedPreferences? _prefs;
+  AuthTokens? _tokens;
+  String? _proxyHost;
+  int _proxyPort = 10809;
+  bool _accelerate = false;
+
+  Future<void> init() async {
+    _prefs ??= await SharedPreferences.getInstance();
+    final p = _prefs!;
+    final access = p.getString(PrefKeys.accessToken);
+    final refresh = p.getString(PrefKeys.refreshToken);
+    if (access != null && refresh != null) {
+      _tokens = AuthTokens(
+        accessToken: access,
+        refreshToken: refresh,
+        expiresAt: DateTime.fromMillisecondsSinceEpoch(
+            p.getInt(PrefKeys.expiresAt) ?? 0),
+        userId: p.getInt(PrefKeys.userId),
+      );
+    }
+    _accelerate = p.getBool(PrefKeys.accelerateEnabled) ?? true;
+    _proxyHost = p.getString(PrefKeys.proxyHost);
+    _proxyPort = p.getInt(PrefKeys.proxyPort) ?? 10809;
+    await applyProxy();
+  }
+
+  bool get isLoggedIn => _tokens != null;
+  AuthTokens? get tokens => _tokens;
+
+  void _configure(Dio dio, {required bool withAuth}) {
+    dio.options = BaseOptions(
+      baseUrl: ApiConstants.baseUrl,
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 20),
+      headers: {
+        'User-Agent': ApiConstants.userAgent,
+        'App-Version': '5.0.234',
+        'Accept-Language': 'zh-CN',
+      },
+      validateStatus: (s) => s != null && s >= 200 && s < 400,
+    );
+    if (withAuth) {
+      dio.interceptors.add(InterceptorsWrapper(
+        onRequest: (options, handler) async {
+          final t = await ensureToken();
+          if (t != null) {
+            options.headers['Authorization'] = 'Bearer ${t.accessToken}';
+          }
+          handler.next(options);
+        },
+        onError: (e, handler) async {
+          if (e.response?.statusCode == 401 && _tokens != null) {
+            _tokens = null;
+            final t = await refresh();
+            if (t != null) {
+              final opts = e.requestOptions..headers['Authorization'] = 'Bearer ${t.accessToken}';
+              try {
+                handler.resolve(await _dio.fetch(opts));
+                return;
+              } catch (_) {}
+            }
+          }
+          handler.next(e);
+        },
+      ));
+    }
+  }
+
+  /// 从 OAuth 回调透出的 authorization code 换取 token（PKCE）
+  Future<AuthTokens> loginWithCode(String code, String codeVerifier) async {
+    final body = <String, String>{
+      'client_id': ApiConstants.clientId,
+      'client_secret': ApiConstants.clientSecret,
+      'code': code,
+      'code_verifier': codeVerifier,
+      'grant_type': 'authorization_code',
+      'redirect_uri': ApiConstants.redirectUri,
+      'include_policy': 'true',
+    };
+    final r = await _authDio().post('/auth/token', data: body);
+    return _saveTokens(r.data as Map<String, dynamic>);
+  }
+
+  /// Devicecode 简化登录：用户粘贴 browser 给出的 code（第三方客户端常见做法）
+  Future<AuthTokens> loginWithRefreshToken(String refreshToken) async {
+    final body = <String, String>{
+      'client_id': ApiConstants.clientId,
+      'client_secret': ApiConstants.clientSecret,
+      'refresh_token': refreshToken,
+      'grant_type': 'refresh_token',
+      'include_policy': 'true',
+    };
+    final r = await _authDio().post('/auth/token', data: body);
+    return _saveTokens(r.data as Map<String, dynamic>);
+  }
+
+  Dio _authDio() {
+    final d = Dio(BaseOptions(
+      baseUrl: ApiConstants.authUrl.replaceFirst('/auth/token', ''),
+      connectTimeout: const Duration(seconds: 15),
+      headers: {'User-Agent': ApiConstants.userAgent},
+      validateStatus: (s) => s != null && s < 500,
+    ));
+    return d;
+  }
+
+  Future<AuthTokens?> ensureToken() async {
+    final t = _tokens;
+    if (t == null) return null;
+    if (!t.isExpired) return t;
+    return refresh();
+  }
+
+  Future<AuthTokens?> refresh() async {
+    final old = _tokens?.refreshToken;
+    if (old == null) return null;
+    try {
+      return await loginWithRefreshToken(old);
+    } catch (e) {
+      debugPrint('refresh token 失败: $e');
+      return null;
+    }
+  }
+
+  Future<AuthTokens> _saveTokens(Map<String, dynamic> j) async {
+    final expires = DateTime.now().add(
+        Duration(seconds: (j['expires_in'] as num?)?.toInt() ?? 3600));
+    final t = AuthTokens(
+      accessToken: j['access_token'] as String,
+      refreshToken: (j['refresh_token'] ?? _tokens?.refreshToken ?? '') as String,
+      expiresAt: expires,
+      userId: j['user']?['id'] as int?,
+    );
+    _tokens = t;
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs!.setString(PrefKeys.accessToken, t.accessToken);
+    await _prefs!.setString(PrefKeys.refreshToken, t.refreshToken);
+    await _prefs!.setInt(PrefKeys.expiresAt, expires.millisecondsSinceEpoch);
+    if (t.userId != null) await _prefs!.setInt(PrefKeys.userId, t.userId!);
+    return t;
+  }
+
+  Future<void> logout() async {
+    _tokens = null;
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs!.remove(PrefKeys.accessToken);
+    await _prefs!.remove(PrefKeys.refreshToken);
+    await _prefs!.remove(PrefKeys.expiresAt);
+  }
+
+  // ---------------- API ----------------
+
+  Future<Map<String, dynamic>> _getJson(String path,
+      {Map<String, dynamic>? queryParameters}) async {
+    final r = await _dio.get(path, queryParameters: queryParameters);
+    return Map<String, dynamic>.from(r.data as Map);
+  }
+
+  Future<List<Illust>> illustFeed({
+    String restrict = 'all',
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    final body = await _getJson('/v1/illust/recommended', queryParameters: {
+      'restrict': restrict,
+      'offset': offset,
+      'limit': limit,
+      'include_ranking_label': true,
+      'filter': 'for_ios',
+    });
+    return Illust.listFromJson(body);
+  }
+
+  Future<List<Illust>> ranking({
+    required String mode,
+    int offset = 0,
+    int limit = 20,
+  }) async {
+    final body = await _getJson('/v1/ranking/illust', queryParameters: {
+      'mode': mode,
+      'offset': offset,
+      'limit': limit,
+      'filter': 'for_ios',
+    });
+    return Illust.listFromJson(body);
+  }
+
+  Future<List<Illust>> search(String keyword,
+      {int offset = 0,
+      int limit = 20,
+      String sort = 'date_desc',
+      String? target}) async {
+    final body = await _getJson('/v1/search/illust', queryParameters: {
+      'word': keyword,
+      'offset': offset,
+      'limit': limit,
+      'sort': sort,
+      'search_target': target ?? 'partial_match_for_tags',
+      'filter': 'for_ios',
+    });
+    return Illust.listFromJson(body);
+  }
+
+  Future<List<Illust>> userIllusts(int userId,
+      {int offset = 0, int limit = 20, String type = 'illust'}) async {
+    final body = await _getJson('/v1/user/illusts', queryParameters: {
+      'user_id': userId,
+      'offset': offset,
+      'limit': limit,
+      'type': type,
+      'filter': 'for_ios',
+    });
+    return Illust.listFromJson(body);
+  }
+
+  Future<List<Illust>> bookmarks({int? userId, int offset = 0}) async {
+    final path = userId == null
+        ? '/v1/illust/bookmark/list'
+        : '/v1/user/bookmarks/illust';
+    final q = <String, dynamic>{
+      'restrict': 'public',
+      'offset': offset,
+      'limit': 20,
+      'filter': 'for_ios',
+    };
+    if (userId != null) q['user_id'] = userId;
+    return Illust.listFromJson(await _getJson(path, queryParameters: q));
+  }
+
+  Future<Illust> detail(int id) async {
+    final body = await _getJson('/v1/illust/detail', queryParameters: {
+      'illust_id': id,
+      'filter': 'for_ios',
+    });
+    return Illust.fromJson(Map<String, dynamic>.from(body['illust'] as Map));
+  }
+
+  Future<UgoiraMeta> ugoiraMeta(int id) async {
+    final body = await _getJson('/v1/ugoira/metadata', queryParameters: {
+      'illust_id': id,
+    });
+    return UgoiraMeta.fromJson(Map<String, dynamic>.from(body['ugoira_meta'] as Map));
+  }
+
+  Future<PixivUser> userDetail(int id) async {
+    final body = await _getJson('/v1/user/detail', queryParameters: {
+      'user_id': id,
+      'filter': 'for_ios',
+    });
+    return PixivUser.fromJson(
+        Map<String, dynamic>.from(body['user'] as Map? ?? const {}));
+  }
+
+  Future<void> bookmark(int illustId, {bool add = true}) async {
+    if (add) {
+      await _dio.post('/v1/illust/bookmark/add', data: {
+        'illust_id': illustId,
+        'restrict': 'public',
+        'tags': '',
+      });
+    } else {
+      await _dio.post('/v1/illust/bookmark/delete', data: {
+        'illust_id': illustId,
+      });
+    }
+  }
+
+  Future<void> follow(int userId, {bool add = true}) async {
+    if (add) {
+      await _dio.post('/v1/user/follow/add', data: {
+        'user_id': userId,
+        'restrict': 'public',
+      });
+    } else {
+      await _dio.post('/v1/user/follow/delete', data: {'user_id': userId});
+    }
+  }
+
+  /// 下载器用：拿到带鉴权的图片字节流（支持后台分片 / 进度回调）
+  Stream<List<int>> imageBytes(String url,
+      {void Function(int received, int total)? onProgress,
+      CancelToken? cancelToken}) async* {
+    final r = await _imageDio.get<List<int>>(
+      url,
+      cancelToken: cancelToken,
+      onReceiveProgress: (received, total) => onProgress?.call(received, total),
+      options: Options(responseType: ResponseType.bytes, followRedirects: true),
+    );
+    if (r.data != null) yield r.data!;
+  }
+
+  /// 给 cached_network_image 用的带鉴权请求头
+  Map<String, String> imageHeaders() =>
+      _tokens == null ? const {} : {'Authorization': 'Bearer ${_tokens!.accessToken}'};
+
+  /// 由 ClashManager 驱动：把 Pixiv 流量指向本机 Clash mixed-port。
+  /// Clash 内核按订阅规则决定节点，Dart 只负责域名分流。
+  Future<void> useClashMixedPort({
+    required String host,
+    required int port,
+    bool enabled = true,
+  }) async {
+    _accelerate = enabled;
+    _proxyHost = host;
+    _proxyPort = port;
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs!.setBool(PrefKeys.accelerateEnabled, enabled);
+    await _prefs!.setString(PrefKeys.proxyHost, host);
+    await _prefs!.setInt(PrefKeys.proxyPort, port);
+    await applyProxy();
+  }
+
+  // ---------------- 加速层 ----------------
+
+  Future<void> setAcceleration({
+    required bool enabled,
+    String? proxyHost,
+    int? proxyPort,
+  }) async {
+    _accelerate = enabled;
+    if (proxyHost != null) _proxyHost = proxyHost;
+    if (proxyPort != null) _proxyPort = proxyPort;
+    _prefs ??= await SharedPreferences.getInstance();
+    await _prefs!.setBool(PrefKeys.accelerateEnabled, enabled);
+    if (proxyHost != null) await _prefs!.setString(PrefKeys.proxyHost, proxyHost);
+    if (proxyPort != null) await _prefs!.setInt(PrefKeys.proxyPort, proxyPort);
+    await applyProxy();
+  }
+
+  Future<void> applyProxy() async {
+    if (!_accelerate || _proxyHost == null || _proxyHost!.isEmpty) {
+      _dio.httpClientAdapter = IOHttpClientAdapter();
+      _imageDio.httpClientAdapter = IOHttpClientAdapter();
+      return;
+    }
+    final adapter = IOHttpClientAdapter(createHttpClient: () {
+      final client = HttpClient();
+      client.findProxy = (uri) {
+        // 仅对 Pixiv 域名走代理，其它直连，避免全局拖慢
+        final h = uri.host.toLowerCase();
+        final needProxy = h.endsWith('pixiv.net') ||
+            h.endsWith('pixivusercontent.com') ||
+            h.endsWith('pximg.net');
+        return needProxy
+            ? 'PROXY $_proxyHost:$_proxyPort'
+            : HttpClient.findProxyFromEnvironment(uri);
+      };
+      client.badCertificateCallback = (_, __, ___) => true;
+      return client;
+    });
+    _dio.httpClientAdapter = adapter;
+    _imageDio.httpClientAdapter = IOHttpClientAdapter(createHttpClient: () {
+      final c = HttpClient();
+      c.findProxy = (uri) => 'PROXY $_proxyHost:$_proxyPort';
+      c.badCertificateCallback = (_, __, ___) => true;
+      return c;
+    });
+  }
+
+  /// 生成 PKCE code_verifier / code_challenge 的辅助函数
+  static (String verifier, String challenge) createPkce() {
+    final bytes = DateTime.now().microsecondsSinceEpoch.toString();
+    final verifier = base64Url
+        .encode(utf8.encode(bytes))
+        .replaceAll('=', '')
+        .substring(0, 43);
+    final digest = sha256.convert(utf8.encode(verifier));
+    final challenge = base64Url.encode(digest.bytes).replaceAll('=', '');
+    return (verifier, challenge);
+  }
+}

@@ -1,0 +1,177 @@
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/client.dart';
+import '../core/constants.dart';
+import '../core/download_manager.dart';
+import '../core/vpn_bridge.dart';
+import '../models/illust.dart';
+
+class AppState extends ChangeNotifier {
+  AppState(this.client, this.downloads, this.prefs);
+
+  final PixivClient client;
+  final DownloadManager downloads;
+  final SharedPreferences prefs;
+
+  List<Illust> feed = [];
+  List<Illust> ranking = [];
+  List<Illust> searchResults = [];
+  List<Illust> bookmarks = [];
+  final Set<int> bookmarkedIds = {};
+  bool loading = false;
+  bool loadingMore = false;
+  String? error;
+  String searchKeyword = '';
+  String rankMode = 'day';
+
+  late AccelerateMode accelerateMode;
+  bool vpnActive = false;
+  late String proxyHost;
+  late int proxyPort;
+
+  bool get loggedIn => client.isLoggedIn;
+
+  factory AppState.create({
+    required PixivClient client,
+    required DownloadManager downloads,
+    required SharedPreferences prefs,
+  }) {
+    final s = AppState(client, downloads, prefs)
+      ..accelerateMode = AccelerateModeX.from(prefs.getString(PrefKeys.accelerateMode))
+      ..proxyHost = prefs.getString(PrefKeys.proxyHost) ?? ''
+      ..proxyPort = prefs.getInt(PrefKeys.proxyPort) ?? 10809;
+    s._listenVpn();
+    return s;
+  }
+
+  void _listenVpn() {
+    VpnBridge.instance.status.listen((s) {
+      vpnActive = s.toLowerCase().contains('connected') ||
+          s.toLowerCase().contains('已连接');
+      notifyListeners();
+    });
+  }
+
+  Future<void> setAccelerateMode(AccelerateMode mode) async {
+    accelerateMode = mode;
+    await prefs.setString(PrefKeys.accelerateMode, mode.name);
+    await client.setAcceleration(
+      enabled: mode != AccelerateMode.off,
+      proxyHost: proxyHost,
+      proxyPort: proxyPort,
+    );
+    if (mode == AccelerateMode.vpn) await startVpn();
+    if (mode == AccelerateMode.off) await stopVpn();
+    notifyListeners();
+  }
+
+  Future<void> setProxy({required String host, required int port}) async {
+    proxyHost = host;
+    proxyPort = port;
+    await prefs.setString(PrefKeys.proxyHost, host);
+    await prefs.setInt(PrefKeys.proxyPort, port);
+    await client.setAcceleration(enabled: accelerateMode != AccelerateMode.off,
+        proxyHost: host, proxyPort: port);
+    notifyListeners();
+  }
+
+  Future<bool> startVpn() =>
+      VpnBridge.instance.start(host: proxyHost, port: proxyPort);
+  Future<void> stopVpn() => VpnBridge.instance.stop();
+
+  Future<void> loadFeed({bool refresh = false}) async {
+    if (loading) return;
+    loading = true;
+    error = null;
+    if (refresh) feed = [];
+    notifyListeners();
+    try {
+      feed = await client.illustFeed();
+    } catch (e) {
+      error = e.toString();
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadMoreFeed() async {
+    if (loadingMore || loading) return;
+    loadingMore = true;
+    notifyListeners();
+    try {
+      final more = await client.illustFeed(offset: feed.length);
+      feed = [...feed, ...more];
+    } catch (_) {
+    } finally {
+      loadingMore = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadRanking({String? mode, bool refresh = false}) async {
+    if (mode != null) rankMode = mode;
+    loading = true;
+    error = null;
+    if (refresh) ranking = [];
+    notifyListeners();
+    try {
+      ranking = await client.ranking(mode: rankMode);
+    } catch (e) {
+      error = e.toString();
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> search(String keyword) async {
+    if (keyword.trim().isEmpty) return;
+    searchKeyword = keyword.trim();
+    loading = true;
+    error = null;
+    notifyListeners();
+    try {
+      searchResults = await client.search(searchKeyword);
+    } catch (e) {
+      error = e.toString();
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadBookmarks() async {
+    loading = true;
+    error = null;
+    notifyListeners();
+    try {
+      bookmarks = await client.bookmarks();
+    } catch (e) {
+      error = e.toString();
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  bool isBookmarked(Illust illust) =>
+      bookmarkedIds.contains(illust.id) || illust.isBookmarked;
+
+  Future<void> toggleBookmark(Illust illust) async {
+    final add = !isBookmarked(illust);
+    try {
+      await client.bookmark(illust.id, add: add);
+      if (add) {
+        bookmarkedIds.add(illust.id);
+      } else {
+        bookmarkedIds.remove(illust.id);
+      }
+      notifyListeners();
+    } catch (e) {
+      error = e.toString();
+      notifyListeners();
+    }
+  }
+}
