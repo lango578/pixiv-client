@@ -95,7 +95,14 @@ class PixivVpnService : VpnService() {
         }
         running = true
         isRunning = true
-        startForeground(NOTIFICATION_ID, buildNotification())
+        // Android 14+ 必须声明前台服务类型，否则 startForeground 抛 SecurityException
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, buildNotification(),
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            @Suppress("DEPRECATION")
+            startForeground(NOTIFICATION_ID, buildNotification())
+        }
         executor.submit { readTunLoop() }
         Log.i(TAG, "VPN 已启动，代理 $proxyHost:$proxyPort")
     }

@@ -6,9 +6,12 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- VpnService 以前台服务运行，Android 9+ 必须声明此权限，否则 startForeground 崩溃 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <!-- Android 14+ 前台服务类型：VPN 属于 specialUse -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
 
     <application
-        android:extractNativeLibs="true"
         android:label="Pixiv Client"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
@@ -33,13 +36,18 @@
         <service
             android:name=".PixivVpnService"
             android:permission="android.permission.BIND_VPN_SERVICE"
-            android:exported="false">
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
             <intent-filter>
                 <action android:name="android.net.VpnService"/>
             </intent-filter>
             <meta-data
                 android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
                 android:value="true"/>
+            <!-- Android 14+ 要求说明 specialUse 用途 -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="VPN tunnel for in-app network acceleration"/>
         </service>
 
         <meta-data
