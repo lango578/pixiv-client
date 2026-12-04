@@ -316,6 +316,29 @@ class ClashManager extends ChangeNotifier {
     return samples == 0 ? _failedLatencyMs : (total / samples).round();
   }
 
+  /// 切到指定节点：重启内核使新节点生效。
+  Future<bool> switchToNode(String nodeName) async {
+    if (nodeName == selectedNodeName && coreRunning) return true;
+    await stopCore();
+    await selectNode(nodeName);
+    final ok = await startCore();
+    return ok;
+  }
+
+  /// 网络变慢时自动切到测得最快且可用的节点。
+  Future<bool> autoSwitchOnSlow() async {
+    if (nodes.isEmpty) return false;
+    if (latencies.isEmpty) await measureLatency();
+    final candidates = List<ClashNode>.from(nodes)
+      ..sort((a, b) => (latencies[a.name] ?? 9999)
+          .compareTo(latencies[b.name] ?? 9999));
+    for (final node in candidates.take(3)) {
+      if ((latencies[node.name] ?? 9999) >= 9999) continue;
+      if (await switchToNode(node.name)) return true;
+    }
+    return false;
+  }
+
   /// 选延迟最低的节点；未测速时先测速。全部失败时保留原有选择。
   Future<String?> selectBestNode() async {
     if (latencies.isEmpty) await measureLatency();

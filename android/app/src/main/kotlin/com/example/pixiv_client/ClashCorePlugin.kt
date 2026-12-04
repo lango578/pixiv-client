@@ -188,7 +188,16 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
             if (!safeSection) continue
             // 段落内也过滤危险指令
             if (DANGEROUS_KEYWORDS.any { trimmed.contains(it, ignoreCase = true) }) continue
-            out.appendLine(line)
+            var outLine = line
+            // 订阅的 url-test / fallback 组常用 gstatic 测速，国内不可达会选到坏节点。
+            // 改成国内可达的探测地址并缩短探测间隔，让内核自动选最快节点。
+            if (outLine.contains("gstatic.com/generate_204")) {
+                outLine = outLine.replace("gstatic.com/generate_204", "223.5.5.5")
+            }
+            if (outLine.contains("interval:")) {
+                outLine = outLine.replace(Regex("interval:\\s*\\d+"), "interval: 300")
+            }
+            out.appendLine(outLine)
         }
         return out.toString()
     }

@@ -138,7 +138,7 @@ class SettingsScreen extends StatelessWidget {
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                   child: Text(
-                    'App 启动会自动连接上次选中的最优节点。',
+                    'App 启动自动连接最优节点；加载变慢时会自动切换到最快线路。',
                     style: TextStyle(fontSize: 11, color: AppTheme.subtext),
                   ),
                 ),

@@ -47,6 +47,11 @@ class PixivClient {
   int _proxyPort = 10809;
   bool _accelerate = false;
 
+  /// 连续请求失败时回调，上层可自动切换节点。60 秒节流在拦截器内处理。
+  VoidCallback? onSlowNetwork;
+  int _consecutiveFailures = 0;
+  DateTime _lastSlowNotify = DateTime.fromMillisecondsSinceEpoch(0);
+
   Future<void> init() async {
     _prefs ??= await SharedPreferences.getInstance();
     final p = _prefs!;
@@ -93,6 +98,16 @@ class PixivClient {
           handler.next(options);
         },
         onError: (e, handler) async {
+          // 连续请求失败时通知上层自动换节点（60 秒节流）
+          _consecutiveFailures++;
+          final now = DateTime.now();
+          if (_consecutiveFailures >= 2 &&
+              onSlowNetwork != null &&
+              now.difference(_lastSlowNotify) > const Duration(seconds: 60)) {
+            _lastSlowNotify = now;
+            _consecutiveFailures = 0;
+            try { onSlowNetwork?.call(); } catch (_) {}
+          }
           if (e.response?.statusCode == 401 && _tokens != null) {
             _tokens = null;
             final t = await refresh();

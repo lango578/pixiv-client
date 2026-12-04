@@ -34,6 +34,12 @@ void main() async {
   final clash = ClashManager(prefs);
   await clash.init();
 
+  // 网络连续失败时自动切到最快节点（client 内部 60 秒节流）
+  client.onSlowNetwork = () async {
+    final ok = await clash.autoSwitchOnSlow();
+    debugPrint(ok ? '网络变慢，已自动切换节点' : '网络变慢，自动切换节点失败');
+  };
+
   if (clash.hasUsableProfile) {
     try {
       final started = await clash.startCore();
