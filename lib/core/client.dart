@@ -43,6 +43,7 @@ class PixivClient {
   final Dio _imageDio;
   SharedPreferences? _prefs;
   AuthTokens? _tokens;
+  Future<AuthTokens?>? _refreshing;
   String? _proxyHost;
   int _proxyPort = 10809;
   bool _accelerate = false;
@@ -175,6 +176,16 @@ class PixivClient {
   }
 
   Future<AuthTokens?> refresh() async {
+    if (_refreshing != null) return _refreshing!;
+    _refreshing = _doRefresh();
+    try {
+      return await _refreshing!;
+    } finally {
+      _refreshing = null;
+    }
+  }
+
+  Future<AuthTokens?> _doRefresh() async {
     final old = _tokens?.refreshToken;
     if (old == null) return null;
     try {

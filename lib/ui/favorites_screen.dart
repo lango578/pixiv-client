@@ -128,8 +128,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         onRefresh: _load,
         child: _loading && state.bookmarks.isEmpty
             ? const Center(child: CircularProgressIndicator())
-            : state.error != null && state.bookmarks.isEmpty
-                ? _message('加载收藏失败：${state.error}',
+            : state.bookmarks.isEmpty
+                ? _message('暂无收藏，或加载失败，请下拉重试 / 登录后查看',
                     icon: Icons.error_outline, onRetry: _load)
                 : filtered.isEmpty
                     ? _message(_query.trim().isEmpty

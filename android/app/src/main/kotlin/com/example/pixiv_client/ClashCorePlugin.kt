@@ -196,7 +196,10 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
                 continue
             }
             if (!safeSection) continue
-            if (DANGEROUS_KEYWORDS.any { trimmed.contains(it, ignoreCase = true) }) continue
+            // 不对子行做危险词子串匹配：vless/trojan 节点里的 Host header、含
+            // "host"/"profile" 子串的 server/sni/名称都是合法配置，整行子串匹配会误删。
+            // 真正的危险项（external-controller/allow-lan/secret 等）都是顶层 key，
+            // 已在上面 safeSection 判断中整段跳过。
             var outLine = line
             // 删掉 proxies 段里的占位节点整行（单引号或双引号）
             if (badNames.any {

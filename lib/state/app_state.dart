@@ -23,6 +23,8 @@ class AppState extends ChangeNotifier {
   final SharedPreferences prefs;
 
   List<Illust> feed = [];
+  int _feedRawOffset = 0;
+  bool hasMore = true;
   List<Illust> ranking = [];
   List<Illust> searchResults = [];
   List<Illust> bookmarks = [];
@@ -97,7 +99,9 @@ class AppState extends ChangeNotifier {
     if (refresh) feed = [];
     notifyListeners();
     try {
-      feed = await client.illustFeed();
+      const limit = 20;
+      feed = await client.illustFeed(limit: limit);
+      if (refresh) _feedRawOffset = limit;
     } catch (e) {
       error = e.toString();
     } finally {
@@ -111,8 +115,11 @@ class AppState extends ChangeNotifier {
     loadingMore = true;
     notifyListeners();
     try {
-      final more = await client.illustFeed(offset: feed.length);
+      const limit = 20;
+      final more = await client.illustFeed(offset: _feedRawOffset, limit: limit);
       feed = [...feed, ...more];
+      _feedRawOffset += limit;
+      hasMore = more.isNotEmpty;
     } catch (_) {
     } finally {
       loadingMore = false;
@@ -175,8 +182,12 @@ class AppState extends ChangeNotifier {
       await client.bookmark(illust.id, add: add);
       if (add) {
         bookmarkedIds.add(illust.id);
+        if (!bookmarks.any((b) => b.id == illust.id)) {
+          bookmarks = [illust, ...bookmarks];
+        }
       } else {
         bookmarkedIds.remove(illust.id);
+        bookmarks = bookmarks.where((b) => b.id != illust.id).toList();
       }
       notifyListeners();
     } catch (e) {

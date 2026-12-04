@@ -133,7 +133,7 @@ class SettingsScreen extends StatelessWidget {
                       final latency = clash.latencies[n.name];
                       final label = latency == null
                           ? n.name
-                          : '$n.name (${latency >= 9999 ? "超时" : "${latency}ms"})';
+                          : '${n.name} (${latency >= 9999 ? "超时" : "${latency}ms"})';
                       return DropdownMenuItem(
                         value: n.name,
                         child: Text(label, overflow: TextOverflow.ellipsis),
@@ -220,7 +220,7 @@ class SettingsScreen extends StatelessWidget {
               subtitle: Text(
                 switch (mode) {
                   AccelerateMode.auto => 'HTTP/SOCKS 代理 + 域名分流（推荐）',
-                  AccelerateMode.vpn => '系统级 VpnService 隧道，App 全流量接管',
+                  AccelerateMode.vpn => '系统级 VPN 隧道（实验性，建议优先用上面的智能加速）',
                   AccelerateMode.proxy => '手动指定代理，所有 Pixiv 请求经它',
                   AccelerateMode.off => '不使用任何加速',
                 },

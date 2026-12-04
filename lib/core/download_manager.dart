@@ -21,7 +21,7 @@ class DownloadManager extends ChangeNotifier {
   final PixivClient client;
   final List<DownloadTask> _tasks = [];
   final Map<String, CancelToken> _cancels = {};
-  final Map<int, List<Uint8List>> _pages = {}; // illustId -> 图片字节
+  final Map<int, Map<int, Uint8List>> _pages = {}; // illustId -> 页号 -> 图片字节
   int _concurrency = 2;
   bool _running = false;
 
@@ -43,9 +43,14 @@ class DownloadManager extends ChangeNotifier {
 
   /// 把整个作品加入队列：下载每页图片，全部完成后导出成 PDF。
   Future<String?> enqueueIllust(Illust illust) async {
+    final related = _tasks.where((t) => t.illustId == illust.id).toList();
+    if (related.any((t) => t.status != DownloadStatus.done &&
+        t.status != DownloadStatus.failed)) {
+      return null;
+    }
     final dir = await saveDir;
     final pages = illust.pages;
-    _pages[illust.id] = [];
+    _pages[illust.id] = {};
     for (var i = 0; i < pages.length; i++) {
       final key = DownloadTask.keyOf(illust, i);
       final pdfPath = '$dir/${_safeName(illust.title)}_${illust.id}.pdf';
@@ -105,7 +110,7 @@ class DownloadManager extends ChangeNotifier {
         _tasks
             .where((t) => t.illustId == task!.illustId)
             .forEach((t) => t.receivedBytes += imageBytes.length);
-        _pages.putIfAbsent(task.illustId, () => []).add(imageBytes);
+        _pages.putIfAbsent(task.illustId, () => {})[task.page] = imageBytes;
         task.status = DownloadStatus.done;
         _cancels.remove(task.key);
         notifyListeners();
@@ -131,11 +136,13 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> _exportPdf(int illustId, String path) async {
-    final images = _pages[illustId] ?? const [];
-    if (images.isEmpty) return;
+    final pageMap = _pages[illustId];
+    if (pageMap == null || pageMap.isEmpty) return;
+    final pages = pageMap.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
     final pdf = pw.Document();
-    for (final img in images) {
-      final codec = await decodeImage(img);
+    for (final e in pages) {
+      final bytes = e.value;
+      final codec = await decodeImage(bytes);
       pdf.addPage(
         pw.Page(
           pageFormat: PdfPageFormat(
@@ -145,7 +152,7 @@ class DownloadManager extends ChangeNotifier {
           ),
           build: (_) => pw.FullPage(
             ignoreMargins: true,
-            child: pw.Image(pw.MemoryImage(img),
+            child: pw.Image(pw.MemoryImage(bytes),
                 width: codec.width.toDouble(),
                 height: codec.height.toDouble()),
           ),
