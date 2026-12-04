@@ -8,6 +8,13 @@ allprojects {
 rootProject.buildDir = '../build'
 subprojects {
     project.buildDir = "${rootProject.buildDir}/${project.name}"
+    // 强制所有子项目（含 Flutter 插件）用 SDK 36 编译，统一 AAR metadata 基线
+    plugins.withId('com.android.library') {
+        project.android.compileSdk = 36
+    }
+    plugins.withId('com.android.application') {
+        project.android.compileSdk = 36
+    }
 }
 
 tasks.register("clean").configure {
