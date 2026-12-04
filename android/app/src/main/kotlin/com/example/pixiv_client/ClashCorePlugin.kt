@@ -181,6 +181,8 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
                 val key = trimmed.substringBefore(":").trim()
                 safeSection = SAFE_TOP_KEYS.contains(key)
                     && !DANGEROUS_KEYWORDS.any { key.contains(it, ignoreCase = true) }
+                // 安全的顶层 key 必须写回，否则子项会悬空导致 YAML 解析失败
+                if (safeSection) out.appendLine(trimmed)
                 continue
             }
             if (!safeSection) continue
