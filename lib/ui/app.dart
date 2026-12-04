@@ -43,7 +43,12 @@ class _PixivAppState extends State<PixivApp> {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       home: Scaffold(
-        body: IndexedStack(index: _index, children: _pages),
+        // Android 15/16/17 强制 edge-to-edge，用 SafeArea 避开状态栏/刘海/手势条
+        body: SafeArea(
+          top: true,
+          bottom: false, // 底部导航自己处理手势条
+          child: IndexedStack(index: _index, children: _pages),
+        ),
         bottomNavigationBar: BottomNavigationBar(
           currentIndex: _index,
           onTap: (i) => setState(() => _index = i),
