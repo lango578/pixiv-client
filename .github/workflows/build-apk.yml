@@ -23,30 +23,28 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.1'
-          cache: true
+          cache: false
 
-      - name: Show versions
-        run: flutter --version && java -version
-
-      - name: Download mihomo core
+      - name: Clean stale build cache
         run: |
+          rm -rf build .dart_tool android/.gradle android/app/build
+          flutter clean || true
+
+      - name: Download mihomo cores (arm64 + x86_64)
+        run: |
+          set -e
+          V=v1.19.34
+          BASE=https://github.com/MetaCubeX/mihomo/releases/download/$V
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
-          curl -L --retry 3 --max-time 300 \
-            -o /tmp/mihomo.gz \
-            "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-android-arm64-v8-v1.19.34.gz"
-          gzip -dc /tmp/mihomo.gz > android/app/src/main/jniLibs/arm64-v8a/libmihomo.so
-          chmod +x android/app/src/main/jniLibs/arm64-v8a/libmihomo.so
-          ls -lh android/app/src/main/jniLibs/arm64-v8a/libmihomo.so
+          mkdir -p android/app/src/main/jniLibs/x86_64
+          curl -L --retry 3 --max-time 300 -o /tmp/m-arm.gz "$BASE/mihomo-android-arm64-v8-$V.gz"
+          gzip -dc /tmp/m-arm.gz > android/app/src/main/jniLibs/arm64-v8a/libmihomo.so
+          curl -L --retry 3 --max-time 300 -o /tmp/m-x64.gz "$BASE/mihomo-android-amd64-$V.gz"
+          gzip -dc /tmp/m-x64.gz > android/app/src/main/jniLibs/x86_64/libmihomo.so
+          ls -lh android/app/src/main/jniLibs/*/libmihomo.so
 
-      # 关键：把 sdk.dir 和 flutter.sdk 都写进 local.properties，
-      # settings.gradle 会读 flutter.sdk 来 includeBuild flutter_tools/gradle。
       - name: Configure local.properties
-        run: |
-          FLUTTER_SDK_DIR="$(dirname "$(dirname "$(which flutter)")")"
-          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
-          echo "flutter.sdk=$FLUTTER_SDK_DIR" >> android/local.properties
-          echo "FLUTTER_SDK_DIR=$FLUTTER_SDK_DIR"
-          cat android/local.properties
+        run: echo "sdk.dir=$ANDROID_HOME" > android/local.properties
 
       - name: Flutter pub get
         run: flutter pub get
