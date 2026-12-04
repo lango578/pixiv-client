@@ -5,7 +5,7 @@ import '../state/app_state.dart';
 import '../core/download_manager.dart';
 import 'theme.dart';
 import 'home_screen.dart';
-import 'ranking_screen.dart';
+import 'favorites_screen.dart';
 import 'search_screen.dart';
 import 'download_screen.dart';
 import 'settings_screen.dart';
@@ -22,7 +22,7 @@ class _PixivAppState extends State<PixivApp> {
 
   final _pages = const [
     HomeScreen(),
-    RankingScreen(),
+    FavoritesScreen(),
     SearchScreen(),
     DownloadScreen(),
     SettingsScreen(),
@@ -33,7 +33,6 @@ class _PixivAppState extends State<PixivApp> {
     super.initState();
     final state = context.read<AppState>();
     state.loadFeed();
-    state.loadRanking();
   }
 
   @override
@@ -54,9 +53,9 @@ class _PixivAppState extends State<PixivApp> {
                 activeIcon: Icon(Icons.explore),
                 label: '首页'),
             const BottomNavigationBarItem(
-                icon: Icon(Icons.bar_chart_outlined),
-                activeIcon: Icon(Icons.bar_chart),
-                label: '排行'),
+                icon: Icon(Icons.favorite_border),
+                activeIcon: Icon(Icons.favorite),
+                label: '收藏'),
             const BottomNavigationBarItem(
                 icon: Icon(Icons.search_outlined),
                 activeIcon: Icon(Icons.search),

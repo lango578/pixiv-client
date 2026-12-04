@@ -109,6 +109,29 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
+    // 已登录但没有可显示内容：通常是推荐流被广告过滤清空，给个友好提示。
+    if (state.loggedIn) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.filter_alt_off_outlined,
+                size: 56, color: AppTheme.primary),
+            const SizedBox(height: 12),
+            const Text('暂无可显示的推荐作品',
+                style: TextStyle(color: AppTheme.subtext)),
+            const SizedBox(height: 8),
+            const Text('已为你过滤广告 / 推广内容，稍后再来看看',
+                style: TextStyle(fontSize: 12, color: AppTheme.subtext)),
+            const SizedBox(height: 12),
+            ElevatedButton(
+              onPressed: () => state.loadFeed(refresh: true),
+              child: const Text('重新加载'),
+            ),
+          ],
+        ),
+      );
+    }
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,

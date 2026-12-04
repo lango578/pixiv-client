@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/content_filter.dart';
 import 'user.dart';
 
 /// 作品类型：插画 / 漫画 / 动图（ugoira）
@@ -191,11 +192,14 @@ class Illust {
 
   String toStorageJson() => jsonEncode(toJson());
 
+  /// 从 API 响应解析列表，并在数据层过滤广告/推广作品。
+  /// 所有列表（推荐 / 排行 / 搜索 / 收藏）都走这里，因此统一保持干净。
   static List<Illust> listFromJson(Map<String, dynamic> body) {
     final list = (body['illusts'] ?? body['works'] ?? []) as List? ?? const [];
     return list
         .whereType<Map>()
         .map((e) => Illust.fromJson(Map<String, dynamic>.from(e)))
+        .where((illust) => !isPromotional(illust))
         .toList();
   }
 }

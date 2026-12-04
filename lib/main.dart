@@ -7,6 +7,7 @@ import 'core/client.dart';
 import 'core/clash_manager.dart';
 import 'core/constants.dart';
 import 'core/download_manager.dart';
+import 'core/history_store.dart';
 import 'state/app_state.dart';
 import 'ui/app.dart';
 
@@ -22,6 +23,9 @@ void main() async {
   ));
 
   final prefs = await SharedPreferences.getInstance();
+
+  // 加载本机浏览记录缓存（只含元数据）。
+  await HistoryStore.instance.init(prefs: prefs);
 
   // 加速开关默认打开；是否真正走代理取决于内置内核能否启动。
   if (prefs.getBool(PrefKeys.accelerateEnabled) == null) {

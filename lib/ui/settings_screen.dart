@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/clash_manager.dart';
 import '../core/constants.dart';
 import '../state/app_state.dart';
+import 'history_screen.dart';
 import 'login_screen.dart';
 import 'theme.dart';
 
@@ -36,6 +37,16 @@ class SettingsScreen extends StatelessWidget {
                 ? null
                 : () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const LoginScreen())),
+          ),
+
+          // ---- 浏览记录 ----
+          ListTile(
+            leading: const Icon(Icons.history, color: AppTheme.primary),
+            title: const Text('浏览记录'),
+            subtitle: const Text('本机保存的漫画 / 插画浏览元数据，不含图片文件'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const HistoryScreen())),
           ),
 
           // ---- Clash 订阅 ----

@@ -6,20 +6,34 @@ import 'package:provider/provider.dart';
 
 import '../core/client.dart';
 import '../core/download_manager.dart';
+import '../core/history_store.dart';
 import '../models/illust.dart';
 import '../state/app_state.dart';
 import 'theme.dart';
 
-class IllustDetailScreen extends StatelessWidget {
+class IllustDetailScreen extends StatefulWidget {
   final Illust illust;
 
   const IllustDetailScreen({super.key, required this.illust});
+
+  @override
+  State<IllustDetailScreen> createState() => _IllustDetailScreenState();
+}
+
+class _IllustDetailScreenState extends State<IllustDetailScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // 只记录元数据，不缓存作品文件；异步写入失败不影响浏览。
+    HistoryStore.instance.record(widget.illust).catchError((Object _) {});
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final client = context.read<PixivClient>();
     final downloads = context.read<DownloadManager>();
+    final illust = widget.illust;
     final pages = illust.pages;
     final saved = state.isBookmarked(illust);
 
