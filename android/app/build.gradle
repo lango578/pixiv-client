@@ -27,6 +27,14 @@ android {
         versionName "1.0.0"
     }
 
+    // 让系统把 libmihomo.so 解压到 nativeLibraryDir，
+    // 否则 ClashCorePlugin 找不到可执行文件（内核启动失败）。
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
