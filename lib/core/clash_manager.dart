@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -67,16 +69,28 @@ class ClashManager extends ChangeNotifier {
   final SharedPreferences prefs;
   final Dio _dio;
 
+  static const int _failedLatencyMs = 9999;
+  static const int _maxConcurrentProbes = 6;
+  static const Duration _probeTimeout = Duration(seconds: 3);
+
   List<ClashNode> nodes = [];
   String subscriptionUrl = '';
   String? selectedNodeName;
   String? error;
   bool loading = false;
+  bool measuring = false;
+  int measuredCount = 0;
+  Map<String, int> latencies = {};
   bool coreRunning = false;
   String mixedPort = ClashConfig.defaultMixedPort;
   String? _rawProfile;
 
   bool get hasProfile => nodes.isNotEmpty;
+
+  /// 是否能把当前订阅交给内核启动；解析失败但缓存有原始 YAML 时也可启动。
+  bool get hasUsableProfile =>
+      _rawProfile != null && _rawProfile!.trim().isNotEmpty;
+
   String get proxyHost => mixedPort.split(':').first;
   int get proxyPort => int.tryParse(mixedPort.split(':').last) ?? 7890;
 
@@ -113,9 +127,9 @@ class ClashManager extends ChangeNotifier {
       _rawProfile = raw;
       _applyRaw(raw, notify: false);
     }
-    // 内置链接存在时，启动时自动刷新一次
-    if (subscriptionUrl.isNotEmpty &&
-        (raw == null || raw.isEmpty)) {
+    // 有缓存订阅时先启动内核，避免网络更新拖慢开机；无缓存才等待订阅拉取。
+    // refresh() 自身会 await 完整拉取，并在失败时保留缓存订阅。
+    if (subscriptionUrl.isNotEmpty && !hasProfile) {
       await refresh();
     }
     notifyListeners();
@@ -173,8 +187,7 @@ class ClashManager extends ChangeNotifier {
       if (proxies is List) {
         for (final e in proxies) {
           if (e is Map) {
-            final m = Map<String, dynamic>.from(e as Map);
-            final node = ClashNode.fromJson(m);
+            final node = ClashNode.fromJson(Map<String, dynamic>.from(e));
             // 过滤占位/无效节点（订阅里常放 0.0.0.0 的广告条目）
             if (node.server.isEmpty ||
                 node.server == '0.0.0.0' ||
@@ -218,5 +231,108 @@ class ClashManager extends ChangeNotifier {
     selectedNodeName = name;
     await prefs.setString(PrefKeys.clashSelectedNode, name);
     notifyListeners();
+  }
+
+  /// 对每个节点做 TCP 握手 RTT 测速。443 端口只代表连通性近似，不代表代理协议可用。
+  Future<Map<String, int>> measureLatency({
+    void Function(int done, int total)? onProgress,
+  }) async {
+    if (measuring) return Map<String, int>.from(latencies);
+    final targets = List<ClashNode>.from(nodes);
+    if (targets.isEmpty) {
+      latencies = {};
+      measuredCount = 0;
+      notifyListeners();
+      return <String, int>{};
+    }
+
+    measuring = true;
+    measuredCount = 0;
+    error = null;
+    notifyListeners();
+
+    final results = <String, int>{
+      for (final node in targets) node.name: _failedLatencyMs,
+    };
+    var cursor = 0;
+    Future<void> worker() async {
+      while (true) {
+        final index = cursor++;
+        if (index >= targets.length) return;
+        final node = targets[index];
+        results[node.name] = await _probeLatency(node);
+        measuredCount++;
+        onProgress?.call(measuredCount, targets.length);
+        notifyListeners();
+      }
+    }
+
+    try {
+      final workers = <Future<void>>[
+        for (var i = 0;
+            i < (_maxConcurrentProbes < targets.length
+                ? _maxConcurrentProbes
+                : targets.length);
+            i++)
+          worker(),
+      ];
+      await Future.wait(workers);
+      latencies = results;
+      return Map<String, int>.from(latencies);
+    } catch (e) {
+      error = '测速失败: $e';
+      notifyListeners();
+      return Map<String, int>.from(results);
+    } finally {
+      measuring = false;
+      notifyListeners();
+    }
+  }
+
+  Future<int> _probeLatency(ClashNode node) async {
+    if (node.server.isEmpty || node.port <= 0 || node.port > 65535) {
+      return _failedLatencyMs;
+    }
+    var total = 0;
+    var samples = 0;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final stopwatch = Stopwatch()..start();
+      Socket? socket;
+      try {
+        socket = await Socket.connect(
+          node.server,
+          node.port,
+          timeout: _probeTimeout,
+        );
+        total += stopwatch.elapsedMilliseconds;
+        samples++;
+      } catch (_) {
+        return _failedLatencyMs;
+      } finally {
+        stopwatch.stop();
+        socket?.destroy();
+      }
+    }
+    return samples == 0 ? _failedLatencyMs : (total / samples).round();
+  }
+
+  /// 选延迟最低的节点；未测速时先测速。全部失败时保留原有选择。
+  Future<String?> selectBestNode() async {
+    if (latencies.isEmpty) await measureLatency();
+    if (latencies.isEmpty || nodes.isEmpty) return selectedNodeName;
+
+    var best = nodes.first.name;
+    var bestLatency = latencies[best] ?? _failedLatencyMs;
+    for (final node in nodes.skip(1)) {
+      final latency = latencies[node.name] ?? _failedLatencyMs;
+      if (latency < bestLatency) {
+        best = node.name;
+        bestLatency = latency;
+      }
+    }
+    if (bestLatency >= _failedLatencyMs) return selectedNodeName;
+
+    await selectNode(best);
+    return best;
   }
 }

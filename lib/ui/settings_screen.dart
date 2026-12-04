@@ -76,6 +76,34 @@ class SettingsScreen extends StatelessWidget {
                       Text('已解析 ${clash.nodes.length} 个节点 · 当前使用',
                           style: const TextStyle(
                               fontSize: 12, color: AppTheme.subtext)),
+                      const Spacer(),
+                      clash.measuring
+                          ? SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                value: clash.nodes.isEmpty
+                                    ? null
+                                    : clash.measuredCount /
+                                        clash.nodes.length,
+                              ),
+                            )
+                          : TextButton(
+                              onPressed: () async {
+                                await clash.measureLatency();
+                                final best = await clash.selectBestNode();
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(best == null
+                                        ? '测速完成，暂无可用节点'
+                                        : '测速完成，已选择 $best'),
+                                  ),
+                                );
+                              },
+                              child: const Text('测速并选最优'),
+                            ),
                     ],
                   ),
                 ),
@@ -90,15 +118,28 @@ class SettingsScreen extends StatelessWidget {
                     isExpanded: true,
                     value: clash.selectedNodeName,
                     underline: const SizedBox(),
-                    items: clash.nodes
-                        .map((n) => DropdownMenuItem(
-                            value: n.name,
-                            child: Text(n.name,
-                                overflow: TextOverflow.ellipsis)))
-                        .toList(),
-                    onChanged: (name) {
-                      if (name != null) clash.selectNode(name);
-                    },
+                    items: clash.nodes.map((n) {
+                      final latency = clash.latencies[n.name];
+                      final label = latency == null
+                          ? n.name
+                          : '$n.name (${latency >= 9999 ? "超时" : "${latency}ms"})';
+                      return DropdownMenuItem(
+                        value: n.name,
+                        child: Text(label, overflow: TextOverflow.ellipsis),
+                      );
+                    }).toList(),
+                    onChanged: clash.measuring
+                        ? null
+                        : (name) {
+                            if (name != null) clash.selectNode(name);
+                          },
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  child: Text(
+                    'App 启动会自动连接上次选中的最优节点。',
+                    style: TextStyle(fontSize: 11, color: AppTheme.subtext),
                   ),
                 ),
                 ListTile(
