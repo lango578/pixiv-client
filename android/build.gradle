@@ -20,3 +20,20 @@ subprojects {
 tasks.register("clean").configure {
     delete rootProject.buildDir
 }
+
+// flutter_inappwebview_android 1.1.3 的 build.gradle 用了 AGP 9 已废弃的
+// getDefaultProguardFile('proguard-android.txt')（含 -dontoptimize），
+// 会在配置阶段直接失败。在子项目脚本执行前把该调用换成 optimize 版。
+gradle.beforeProject { p ->
+    def g = new File(p.projectDir, 'build.gradle')
+    if (g.exists() && p.name == 'flutter_inappwebview_android') {
+        try {
+            def txt = g.getText('UTF-8')
+            def fixed = txt.replace("getDefaultProguardFile('proguard-android.txt')",
+                                    "getDefaultProguardFile('proguard-android-optimize.txt')")
+                            .replace('getDefaultProguardFile("proguard-android.txt")',
+                                     'getDefaultProguardFile("proguard-android-optimize.txt")')
+            if (fixed != txt) { g.setText(fixed, 'UTF-8') }
+        } catch (Exception ignored) {}
+    }
+}
