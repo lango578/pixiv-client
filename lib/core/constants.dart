@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 class ApiConstants {
-  static const String baseUrl = 'https://api.pixiv.net';
+  // api.pixiv.net 在国内网络下 TLS 握手常被掐断（即使走代理节点也一样），
+  // 而官方 App 使用的 app-api.pixiv.net 域名可达。改用后者。
+  static const String baseUrl = 'https://app-api.pixiv.net';
   static const String authUrl = 'https://oauth.secure.pixiv.net/auth/token';
   static const String webViewLoginUrl =
       'https://accounts.pixiv.net/login?return_to=https%3A%2F%2Fwww.pixiv.net%2F&lang=zh&view_mode=pc';
