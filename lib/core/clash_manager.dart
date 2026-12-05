@@ -94,6 +94,82 @@ class ClashManager extends ChangeNotifier {
 
   bool get hasProfile => nodes.isNotEmpty;
 
+  /// 订阅地址安全校验：仅允许公网 https 域名，拒绝内网/回环/链路本地/
+  /// IP 字面量/带 userinfo 的 URL，避免 SSRF 打到云元数据或本机服务。
+  static bool _isSafeSubscriptionUrl(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    final lower = trimmed.toLowerCase();
+    if (!lower.startsWith('https://')) return false;
+
+    // Dart 的 Uri.parse 对纯数字 host（如 2130706433）会解析出空 host，
+    // 这里在解析前先从 authority 里取出 host 别名单独拦一道。
+    final authority = trimmed.substring(8).split(RegExp(r'[/?#]')).first;
+    if (authority.isEmpty) return false;
+    final authorityHost =
+        authority.contains('@') ? authority.split('@').last : authority;
+    final bareHost = authorityHost.startsWith('[') &&
+            authorityHost.endsWith(']')
+        ? authorityHost.substring(1, authorityHost.length - 1)
+        : authorityHost;
+    if (bareHost.isEmpty) return false;
+    if (_normalizeIpv4Host(bareHost.toLowerCase()) != null) return false;
+
+    Uri uri;
+    try {
+      uri = Uri.parse(trimmed);
+    } catch (_) {
+      return false;
+    }
+    if (!uri.hasScheme || uri.scheme.toLowerCase() != 'https') return false;
+    if (uri.userInfo.isNotEmpty) return false;
+
+    var host = uri.host.toLowerCase();
+    if (host.startsWith('[') && host.endsWith(']')) {
+      host = host.substring(1, host.length - 1);
+    }
+    if (host.isEmpty) return false;
+    if (host == 'localhost' || host.endsWith('.localhost')) return false;
+    // 所有 IP 字面量一律拒绝：含 127.*/10.*/192.168.*/172.16-31.*/
+    // 169.254.*（云元数据）/::1/fc00::/7/fe80::/10 等内网段。
+    if (InternetAddress.tryParse(host) != null) return false;
+    // 拦截 2130706433、0x7f000001、0177.0.0.1 等 IPv4 别名写法。
+    if (_normalizeIpv4Host(host) != null) return false;
+
+    return true;
+  }
+
+  /// IPv4 字面量检测：覆盖点分十进制、整数、0x 十六进制、八进制短写等别名；
+  /// 不是 IP 字面量时返回 null。
+  static String? _normalizeIpv4Host(String host) {
+    final parts = host.split('.');
+    if (parts.isEmpty || parts.length > 4) return null;
+    // 单段 32 位写法（如 2130706433 / 0x7f000001 / 017700000001）。
+    if (parts.length == 1) {
+      final p = parts.first;
+      if (p.isEmpty) return null;
+      final v = p.startsWith('0x')
+          ? int.tryParse(p.substring(2), radix: 16)
+          : (p.length > 1 && p.startsWith('0'))
+              ? int.tryParse(p.substring(1), radix: 8)
+              : int.tryParse(p, radix: 10);
+      if (v == null || v < 0 || v > 0xFFFFFFFF) return null;
+      return '${(v >> 24) & 0xFF}.${(v >> 16) & 0xFF}.${(v >> 8) & 0xFF}.${v & 0xFF}';
+    }
+    final nums = <int>[];
+    for (final p in parts) {
+      if (p.isEmpty) return null;
+      final v = p.startsWith('0x')
+          ? int.tryParse(p.substring(2), radix: 16)
+          : (p.length > 1 && p.startsWith('0'))
+              ? int.tryParse(p.substring(1), radix: 8)
+              : int.tryParse(p, radix: 10);
+      if (v == null || v < 0 || v > 255) return null;
+      nums.add(v);
+    }
+    return nums.join('.');
+  }
+
   /// 把字节数格式化成人类可读的流量字符串（如 6041836590 → "5.63 GB"）。
   static String formatBytes(int b) {
     if (b < 0) return '0 B';
@@ -166,9 +242,19 @@ class ClashManager extends ChangeNotifier {
   }
 
   Future<void> init() async {
-    subscriptionUrl =
-        prefs.getString(PrefKeys.clashSubscriptionUrl) ??
-            ClashConfig.builtInSubscriptionUrl;
+    final storedUrl = prefs.getString(PrefKeys.clashSubscriptionUrl);
+    if (storedUrl != null &&
+        storedUrl.isNotEmpty &&
+        !_isSafeSubscriptionUrl(storedUrl)) {
+      // 历史遗留的坏数据不再发请求，回退到内置安全地址。
+      error = '订阅地址必须是公网 https 链接，已回退到内置订阅';
+      await prefs.remove(PrefKeys.clashSubscriptionUrl);
+      subscriptionUrl = ClashConfig.builtInSubscriptionUrl;
+    } else {
+      subscriptionUrl = storedUrl?.isNotEmpty == true
+          ? storedUrl!
+          : ClashConfig.builtInSubscriptionUrl;
+    }
     selectedNodeName = prefs.getString(PrefKeys.clashSelectedNode);
     // 恢复上次拉取的订阅流量信息，离线也能显示。
     subscriptionUpload = prefs.getInt('clash.sub_upload');
@@ -188,15 +274,30 @@ class ClashManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setSubscriptionUrl(String url) async {
-    subscriptionUrl = url.trim();
+  /// 返回是否保存成功；不安全地址只提示、不落盘。
+  Future<bool> setSubscriptionUrl(String url) async {
+    final trimmed = url.trim();
+    if (!_isSafeSubscriptionUrl(trimmed)) {
+      error = '订阅地址必须是公网 https 链接';
+      notifyListeners();
+      return false;
+    }
+    subscriptionUrl = trimmed;
+    error = null;
     await prefs.setString(PrefKeys.clashSubscriptionUrl, subscriptionUrl);
     notifyListeners();
+    return true;
   }
 
   Future<bool> refresh() async {
     if (subscriptionUrl.isEmpty) {
       error = '未配置订阅链接';
+      notifyListeners();
+      return false;
+    }
+    // 二次校验：防止 init 之前/历史遗留的坏 url 被直接请求（SSRF）。
+    if (!_isSafeSubscriptionUrl(subscriptionUrl)) {
+      error = '订阅地址必须是公网 https 链接';
       notifyListeners();
       return false;
     }

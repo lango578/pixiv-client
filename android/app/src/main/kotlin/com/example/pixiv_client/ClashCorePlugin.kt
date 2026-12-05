@@ -156,8 +156,8 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
     // 不含 dns：订阅里的 dns 常依赖 GeoIP MMDB（需联网下载），
     // 剥离后用系统默认 DNS，避免内核启动被外网下载卡住。
     private val SAFE_TOP_KEYS = setOf(
-        "proxies", "proxy-groups", "rules", "rule-providers",
-        "mode", "log-level", "tun", "ip-cidr"
+        "proxies", "proxy-groups", "rules",
+        "mode", "log-level", "ip-cidr"
     )
     private val DANGEROUS_KEYWORDS = listOf(
         "external-controller", "external-ui", "allow-lan", "bind-address",
@@ -165,10 +165,9 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         "profile", "experimental", "sniffer", "host", "authentication"
     )
 
-    // 把 select 组 proxies 列表里的「自动选择」提到首位：
-    // 主组默认选第一项，url-test 会并发测所有节点自动选最快的，
-    // 跳过连不上/不稳定的节点（如某些香港节点时通时断）。
-    private fun putAutoFirst(line: String): String {
+    // 把 select 组 proxies 列表里的「故障转移」提到首位：
+    // 主组默认选第一项，改成 fallback 后单个节点连不上会自动切换。
+    private fun putFallbackFirst(line: String): String {
         val start = line.indexOf("proxies: [")
         if (start < 0) return line
         val from = start + "proxies: [".length
@@ -177,10 +176,10 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         val items = line.substring(from, end)
             .split(',')
             .map { it.trim() }
-            .filter { it.isNotEmpty() && it != "自动选择" }
+            .filter { it.isNotEmpty() && it != "故障转移" }
             .toMutableList()
         if (items.isEmpty()) return line
-        items.add(0, "自动选择")
+        items.add(0, "故障转移")
         return line.substring(0, from) + items.joinToString(", ") + line.substring(end)
     }
 
@@ -215,10 +214,12 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
                 continue
             }
             if (!safeSection) continue
-            // 不对子行做危险词子串匹配：vless/trojan 节点里的 Host header、含
-            // "host"/"profile" 子串的 server/sni/名称都是合法配置，整行子串匹配会误删。
-            // 真正的危险项（external-controller/allow-lan/secret 等）都是顶层 key，
-            // 已在上面 safeSection 判断中整段跳过。
+            // 缩进子行也可能是危险 key（如 proxies 段里注入 external-controller），
+            // 必须同样按冒号前的 key 过滤。只匹配 key、不做整行子串匹配：
+            // vless/trojan 节点里的 Host header、含 "host"/"profile" 子串的
+            // server/sni/名称都是合法配置，整行子串匹配会误删。
+            val childKey = trimmed.substringBefore(":").trim()
+            if (DANGEROUS_KEYWORDS.any { childKey.contains(it, ignoreCase = true) }) continue
             var outLine = line
             // 删掉 proxies 段里的占位节点整行（单引号或双引号）
             if (badNames.any {
@@ -236,19 +237,14 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
             // 探测 URL 保留订阅原值（如 http://www.gstatic.com/generate_204）。
             // 之前改成国内 IP 会拼成 http://www.223.5.5.5 这种无效地址，
             // 导致 url-test 判断所有节点失败、卡在默认坏节点上。
-            // 缩短探测间隔让自动选路更快收敛；url-test 加 tolerance:0 确保选真正最快的。
-            outLine = outLine.replace(Regex("interval:\\s*\\d+"), "interval: 60")
-            if (outLine.contains("type: url-test") && !outLine.contains("tolerance:")) {
-                outLine = outLine.replace("}", ", tolerance: 0 }")
-            }
+            // 只缩短探测间隔，让自动选路更快收敛。
+            outLine = outLine.replace(Regex("interval:\\s*\\d+"), "interval: 120")
             // 主 select 组默认选第一项；把「故障转移」提到首位，
             // 这样某个节点连不上时内核会自动切下一个可用节点，
             // 而不是卡在第一个坏节点上导致首页一直加载失败。
             if (outLine.contains("name: 一元机场") && outLine.contains("type: select") &&
-                outLine.contains("自动选择")) {
-                // 主组默认选「自动选择」(url-test)：内核启动时会并发测所有节点，
-                // 自动选出延迟最低的可用节点，跳过不稳定/连不上的节点。
-                outLine = putAutoFirst(outLine)
+                outLine.contains("故障转移")) {
+                outLine = putFallbackFirst(outLine)
             }
             out.appendLine(outLine)
         }

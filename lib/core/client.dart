@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
@@ -221,6 +222,7 @@ class PixivClient {
     await _prefs!.remove(PrefKeys.accessToken);
     await _prefs!.remove(PrefKeys.refreshToken);
     await _prefs!.remove(PrefKeys.expiresAt);
+    await _prefs!.remove(PrefKeys.userId);
   }
 
   // ---------------- API ----------------
@@ -492,12 +494,12 @@ class PixivClient {
 
   /// 生成 PKCE code_verifier / code_challenge 的辅助函数
   static (String verifier, String challenge) createPkce() {
-    final bytes = DateTime.now().microsecondsSinceEpoch.toString();
-    final verifier = base64Url
-        .encode(utf8.encode(bytes))
-        .replaceAll('=', '')
-        .substring(0, 43);
-    final digest = sha256.convert(utf8.encode(verifier));
+    // RFC 7636: verifier 必须是 43-128 字符的 high-entropy URL-safe 字符串。
+    // 32 字节 CSPRNG 经 base64url 编码去填充后正好 43 字符（256 bit 熵）。
+    final random = Random.secure();
+    final bytes = List<int>.generate(32, (_) => random.nextInt(256));
+    final verifier = base64Url.encode(bytes).replaceAll('=', '');
+    final digest = sha256.convert(ascii.encode(verifier));
     final challenge = base64Url.encode(digest.bytes).replaceAll('=', '');
     return (verifier, challenge);
   }
