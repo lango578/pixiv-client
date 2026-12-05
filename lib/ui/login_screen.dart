@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/client.dart';
 import 'theme.dart';
+import 'web_login_screen.dart';
 
 /// 第三方客户端常用登录方式：用 refresh_token 换取令牌。
 /// 用户在 Pixiv 网页端/官方 App 取得 token 后粘贴进来即可。
@@ -22,6 +23,16 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _loginInApp() async {
+    setState(() => _error = null);
+    final ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => const WebLoginScreen()),
+    );
+    if (ok == true && mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
   }
 
   Future<void> _login() async {
@@ -59,13 +70,29 @@ class _LoginScreenState extends State<LoginScreen> {
             const Icon(Icons.account_circle_outlined,
                 size: 72, color: AppTheme.primary),
             const SizedBox(height: 16),
-            const Text('粘贴 Refresh Token',
+            SizedBox(
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: _busy ? null : _loginInApp,
+                icon: const Icon(Icons.open_in_browser),
+                label: const Text('在 App 内登录（推荐，无需抓包）'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              '在网页中登录你的 Pixiv 账号，登录完成后会自动返回 App。',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: AppTheme.subtext, height: 1.5),
+            ),
+            const SizedBox(height: 24),
+            const Divider(),
+            const SizedBox(height: 12),
+            const Text('高级：已有 refresh_token 时可用',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             const Text(
-              '在浏览器登录 Pixiv，通过开发者工具或抓包获取 OAuth refresh_token。'
-              'token 仅保存在本机，客户端会自动续期。',
+              '已有 refresh_token 时可粘贴登录；token 仅保存在本机，客户端会自动续期。',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: AppTheme.subtext, height: 1.5),
             ),

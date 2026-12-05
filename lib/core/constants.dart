@@ -5,17 +5,19 @@ class ApiConstants {
   // 而官方 App 使用的 app-api.pixiv.net 域名可达。改用后者。
   static const String baseUrl = 'https://app-api.pixiv.net';
   static const String authUrl = 'https://oauth.secure.pixiv.net/auth/token';
+  // PKCE 登录页。challenge 由 PixivClient.createPkce() 生成后填入 URL。
   static const String webViewLoginUrl =
-      'https://accounts.pixiv.net/login?return_to=https%3A%2F%2Fwww.pixiv.net%2F&lang=zh&view_mode=pc';
+      'https://app-api.pixiv.net/web/v1/login';
 
   // 凭据以 base64 存储，避免明文随 APK 分发被直接检索到。
   // 注意：这只是提高提取门槛，客户端凭据本质上无法完全隐藏。
   static const String _clientIdB64 = 'TU9CckJEUzhibGJhdW9TY2swWmZEYnR1enB5VA==';
   static const String _clientSecretB64 =
-      'bHNBQ3lDRDk0RmhEVXRHVFhpM1F4Y1FFSHZ2YU53QnUnRFNhV3hvVVF5ND0=';
+      'bHNBQ3lDRDk0RmhEVXRHVFhpM1F6Y0ZFMnVVMWhxdERhS2VxcmR3ag==';
   static String get clientId => utf8.decode(base64.decode(_clientIdB64));
   static String get clientSecret => utf8.decode(base64.decode(_clientSecretB64));
-  static const String redirectUri = 'https://secure.pixiv.net/login.php';
+  static const String redirectUri =
+      'https://app-api.pixiv.net/web/v1/users/auth/pixiv/callback';
   static const String userAgent =
       'PixivAndroidApp/5.0.234 (Android 11; Pixel 5)';
 
