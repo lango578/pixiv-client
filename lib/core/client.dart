@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/illust.dart';
+import '../models/novel.dart';
 import '../models/user.dart';
 import 'constants.dart';
 
@@ -243,6 +244,33 @@ class PixivClient {
       'filter': 'for_ios',
     });
     return Illust.listFromJson(body);
+  }
+
+  Future<List<Novel>> novelFeed({int offset = 0, int limit = 20}) async {
+    final body = await _getJson('/v1/novel/recommended', queryParameters: {
+      'include_privacy_policy': true,
+      'filter': 'for_android',
+      'include_ranking_novels': true,
+      'offset': offset,
+      'limit': limit,
+    });
+    return Novel.listFromJson(body);
+  }
+
+  Future<List<Novel>> searchNovels(String word, {int offset = 0}) async {
+    final body = await _getJson('/v1/search/novel', queryParameters: {
+      'word': word,
+      'offset': offset,
+      'limit': 20,
+      'filter': 'for_android',
+    });
+    return Novel.listFromJson(body);
+  }
+
+  Future<String> novelText(int novelId) async {
+    final body =
+        await _getJson('/v1/novel/text', queryParameters: {'novel_id': novelId});
+    return (body['novel_text'] ?? '') as String;
   }
 
   Future<List<Illust>> ranking({

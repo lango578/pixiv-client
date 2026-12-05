@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import 'widgets/illust_card.dart';
 import 'illust_detail_screen.dart';
+import 'novel_screen.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -16,6 +17,7 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final _controller = TextEditingController();
   final _tags = ['原神', '初音ミク', '女の子', '風景', 'オリジナル', '二次元'];
+  bool _novelMode = false;
 
   @override
   void dispose() {
@@ -26,6 +28,12 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
+    if (_novelMode) {
+      return NovelScreen(
+        initialKeyword: _controller.text.trim(),
+        onBackToIllust: () => setState(() => _novelMode = false),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
         title: TextField(
@@ -58,6 +66,21 @@ class _SearchScreenState extends State<SearchScreen> {
           IconButton(
             icon: const Icon(Icons.search),
             onPressed: () => state.search(_controller.text),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Center(
+              child: OutlinedButton(
+                onPressed: () => setState(() => _novelMode = true),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(56, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16)),
+                ),
+                child: const Text('小说', style: TextStyle(fontSize: 12)),
+              ),
+            ),
           ),
         ],
       ),
