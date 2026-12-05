@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/client.dart';
+import '../core/error_text.dart';
 import '../models/illust.dart';
 import '../models/novel.dart';
 import '../models/user.dart';
@@ -66,7 +67,8 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       final detail = await context.read<PixivClient>().userDetail(_user.id);
       if (mounted) setState(() => _user = detail);
     } catch (e) {
-      if (mounted) setState(() => _userError = e.toString());
+      debugPrint('原始错误: $e');
+      if (mounted) setState(() => _userError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loadingUser = false);
     }
@@ -82,7 +84,8 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       final list = await context.read<PixivClient>().userIllusts(_user.id);
       if (mounted) setState(() => _illusts = list);
     } catch (e) {
-      if (mounted) setState(() => _illustError = e.toString());
+      debugPrint('原始错误: $e');
+      if (mounted) setState(() => _illustError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loadingIllusts = false);
     }
@@ -98,7 +101,8 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       final list = await context.read<PixivClient>().userNovels(_user.id);
       if (mounted) setState(() => _novels = list);
     } catch (e) {
-      if (mounted) setState(() => _novelError = e.toString());
+      debugPrint('原始错误: $e');
+      if (mounted) setState(() => _novelError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loadingNovels = false);
     }
@@ -110,10 +114,11 @@ class _UserDetailScreenState extends State<UserDetailScreen>
     try {
       await context.read<PixivClient>().follow(_user.id, add: add);
     } catch (e) {
+      debugPrint('原始错误: $e');
       if (!mounted) return;
       setState(() => _user = _user.copyWith(isFollowed: !add));
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('关注操作失败：$e')),
+        SnackBar(content: Text('关注操作失败：${friendlyError(e)}')),
       );
     }
   }
@@ -384,7 +389,9 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('加载失败：$message', textAlign: TextAlign.center),
+          const Icon(Icons.cloud_off_outlined, size: 48, color: Colors.grey),
+          const SizedBox(height: 12),
+          Text(message, textAlign: TextAlign.center),
           const SizedBox(height: 12),
           ElevatedButton.icon(
             onPressed: onRetry,

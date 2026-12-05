@@ -4,6 +4,7 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:provider/provider.dart';
 
 import '../core/client.dart';
+import '../core/error_text.dart';
 import '../models/novel.dart';
 import '../models/user.dart';
 import '../state/app_state.dart';
@@ -101,7 +102,8 @@ class _SearchScreenState extends State<SearchScreen>
       final list = await context.read<PixivClient>().searchNovels(keyword);
       if (mounted) setState(() => _novels = list);
     } catch (e) {
-      if (mounted) setState(() => _novelError = e.toString());
+      debugPrint('原始错误: $e');
+      if (mounted) setState(() => _novelError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _novelLoading = false);
     }
@@ -118,7 +120,8 @@ class _SearchScreenState extends State<SearchScreen>
           await context.read<PixivClient>().searchUserPreviews(keyword);
       if (mounted) setState(() => _users = list);
     } catch (e) {
-      if (mounted) setState(() => _userError = e.toString());
+      debugPrint('原始错误: $e');
+      if (mounted) setState(() => _userError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _userLoading = false);
     }
@@ -217,7 +220,7 @@ class _SearchScreenState extends State<SearchScreen>
     if (state.searchKeyword.isEmpty) return _hotTags(state);
     if (state.loading) return const Center(child: CircularProgressIndicator());
     if (state.error != null && state.searchResults.isEmpty) {
-      return _errorBox(state.error!, () => _runSearch(keyword));
+      return _errorBox(friendlyError(state.error), () => _runSearch(keyword));
     }
     if (state.searchResults.isEmpty) {
       return const Center(child: Text('没有找到相关插画或漫画'));
@@ -521,13 +524,14 @@ class _SearchScreenState extends State<SearchScreen>
     try {
       await context.read<PixivClient>().follow(preview.user.id, add: add);
     } catch (e) {
+      debugPrint('原始错误: $e');
       if (!mounted) return;
       setState(() {
         _users[index] =
             preview.copyWith(user: preview.user.copyWith(isFollowed: !add));
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('关注操作失败：$e')),
+        SnackBar(content: Text('关注操作失败：${friendlyError(e)}')),
       );
     }
   }
@@ -537,9 +541,11 @@ class _SearchScreenState extends State<SearchScreen>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          const Icon(Icons.cloud_off_outlined, size: 48, color: Colors.grey),
+          const SizedBox(height: 12),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Text('加载失败：$message', textAlign: TextAlign.center),
+            child: Text(message, textAlign: TextAlign.center),
           ),
           const SizedBox(height: 12),
           ElevatedButton.icon(

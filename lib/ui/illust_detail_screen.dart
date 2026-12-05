@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../core/client.dart';
 import '../core/download_manager.dart';
+import '../core/error_text.dart';
 import '../core/history_store.dart';
 import '../models/illust.dart';
 import '../models/user.dart';
@@ -40,10 +41,11 @@ class _IllustDetailScreenState extends State<IllustDetailScreen> {
     try {
       await context.read<PixivClient>().follow(_user.id, add: add);
     } catch (e) {
+      debugPrint('原始错误: $e');
       if (!mounted) return;
       setState(() => _user = _user.copyWith(isFollowed: !add));
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('关注操作失败：$e')),
+        SnackBar(content: Text('关注操作失败：${friendlyError(e)}')),
       );
     }
   }

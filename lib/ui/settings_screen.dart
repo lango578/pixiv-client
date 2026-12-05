@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/clash_manager.dart';
 import '../core/constants.dart';
+import '../core/error_text.dart';
 import '../core/download_manager.dart';
 import '../core/filter_config.dart';
 import '../core/speed_monitor.dart';
@@ -245,7 +246,7 @@ class _ClashSection extends StatelessWidget {
         if (clash.error != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(clash.error!,
+            child: Text(friendlyError(clash.error!),
                 style: const TextStyle(fontSize: 11, color: Colors.red)),
           ),
         _TrafficInfoTile(clash: clash),

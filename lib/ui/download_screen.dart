@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/download_manager.dart';
+import '../core/error_text.dart';
 import '../models/download_task.dart';
 import 'theme.dart';
 
@@ -135,7 +136,7 @@ class _TaskTile extends StatelessWidget {
               ],
             ),
             if (task.error != null)
-              Text(task.error!,
+              Text(friendlyError(task.error!),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 10, color: Colors.red)),

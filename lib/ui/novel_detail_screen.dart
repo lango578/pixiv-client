@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../core/client.dart';
+import '../core/error_text.dart';
 import '../models/novel.dart';
 import 'theme.dart';
 
@@ -41,7 +42,8 @@ class _NovelDetailScreenState extends State<NovelDetailScreen> {
       final text = await context.read<PixivClient>().novelText(widget.novel.id);
       _preview.value = text;
     } catch (e) {
-      if (mounted) setState(() => _textError = e.toString());
+      debugPrint('原始错误: $e');
+      if (mounted) setState(() => _textError = friendlyError(e));
     }
   }
 
@@ -70,9 +72,10 @@ class _NovelDetailScreenState extends State<NovelDetailScreen> {
         );
       }
     } catch (e) {
+      debugPrint('原始错误: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('下载失败：$e')),
+          SnackBar(content: Text('下载失败：${friendlyError(e)}')),
         );
       }
     } finally {

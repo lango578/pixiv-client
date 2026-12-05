@@ -3,6 +3,7 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:provider/provider.dart';
 
 import '../core/client.dart';
+import '../core/error_text.dart';
 import '../models/illust.dart';
 import 'illust_detail_screen.dart';
 import 'theme.dart';
@@ -61,7 +62,8 @@ class _NewScreenState extends State<NewScreen> {
         _hasMore = items.length == _pageSize;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      debugPrint('原始错误: $e');
+      if (mounted) setState(() => _error = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -128,7 +130,7 @@ class _NewScreenState extends State<NewScreen> {
         child: _loading && _items.isEmpty
             ? const Center(child: CircularProgressIndicator())
             : _error != null && _items.isEmpty
-                ? _message('加载新作失败，请检查网络或登录后重试：$_error',
+                ? _message('加载新作失败：$_error',
                     icon: Icons.cloud_off_outlined, onRetry: _refresh)
                 : _items.isEmpty
                     ? _message('暂无新作，下拉刷新再试', icon: Icons.auto_awesome_outlined)

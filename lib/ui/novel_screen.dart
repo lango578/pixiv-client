@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/client.dart';
+import '../core/error_text.dart';
 import '../models/novel.dart';
 import 'novel_detail_screen.dart';
 
@@ -58,7 +59,8 @@ class _NovelScreenState extends State<NovelScreen>
       final list = await context.read<PixivClient>().novelFeed();
       if (mounted) setState(() => _feed = list);
     } catch (e) {
-      if (mounted) setState(() => _feedError = e.toString());
+      debugPrint('原始错误: $e');
+      if (mounted) setState(() => _feedError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loadingFeed = false);
     }
@@ -76,7 +78,8 @@ class _NovelScreenState extends State<NovelScreen>
       final list = await context.read<PixivClient>().searchNovels(kw);
       if (mounted) setState(() => _results = list);
     } catch (e) {
-      if (mounted) setState(() => _searchError = e.toString());
+      debugPrint('原始错误: $e');
+      if (mounted) setState(() => _searchError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loadingSearch = false);
     }
@@ -120,6 +123,8 @@ class _NovelScreenState extends State<NovelScreen>
     if (_feedError != null && _feed.isEmpty) {
       return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.cloud_off_outlined, size: 48, color: Colors.grey),
+          const SizedBox(height: 12),
           Text('加载失败：$_feedError', textAlign: TextAlign.center),
           const SizedBox(height: 12),
           ElevatedButton.icon(

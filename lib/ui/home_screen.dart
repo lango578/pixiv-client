@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:provider/provider.dart';
 
+import '../core/error_text.dart';
 import '../core/filter_config.dart';
 import '../state/app_state.dart';
 import 'widgets/illust_card.dart';
@@ -121,8 +122,8 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 12),
               Text(
                 needLogin
-                    ? '需要先登录 Pixiv 账号才能加载首页、收藏和搜索。请点下方按钮，用你的 refresh_token 登录。'
-                    : '加载失败，请检查网络或稍后重试：${state.error}',
+                    ? '请先登录 Pixiv 账号'
+                    : friendlyError(state.error),
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 13, color: AppTheme.subtext),
               ),

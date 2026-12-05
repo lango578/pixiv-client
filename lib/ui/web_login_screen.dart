@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../core/clash_manager.dart';
 import '../core/client.dart';
+import '../core/error_text.dart';
 import '../core/constants.dart';
 import '../state/app_state.dart';
 import 'theme.dart';
@@ -333,8 +334,9 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
         Navigator.of(context).pop(true);
       }
     } catch (e) {
+      debugPrint('原始错误: $e');
       _handlingCode = false; // 允许失败后重新登录。
-      if (mounted) setState(() => _error = '登录失败：$e');
+      if (mounted) setState(() => _error = '登录失败：${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
