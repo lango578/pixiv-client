@@ -16,7 +16,9 @@ import 'widgets/illust_card.dart';
 enum _SearchMode { illust, novel, user }
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  final String? initialKeyword;
+
+  const SearchScreen({super.key, this.initialKeyword});
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -54,6 +56,13 @@ class _SearchScreenState extends State<SearchScreen>
     _controller.addListener(() {
       if (mounted) setState(() {});
     });
+    final initial = widget.initialKeyword?.trim();
+    if (initial != null && initial.isNotEmpty) {
+      _controller.text = initial;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _runSearch(initial);
+      });
+    }
   }
 
   @override
@@ -105,7 +114,8 @@ class _SearchScreenState extends State<SearchScreen>
       _userError = null;
     });
     try {
-      final list = await context.read<PixivClient>().searchUserPreviews(keyword);
+      final list =
+          await context.read<PixivClient>().searchUserPreviews(keyword);
       if (mounted) setState(() => _users = list);
     } catch (e) {
       if (mounted) setState(() => _userError = e.toString());
@@ -172,7 +182,7 @@ class _SearchScreenState extends State<SearchScreen>
     final client = context.read<PixivClient>();
     return Scaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: false,
+        automaticallyImplyLeading: Navigator.canPop(context),
         titleSpacing: 0,
         toolbarHeight: 112,
         title: Column(
@@ -332,7 +342,8 @@ class _SearchScreenState extends State<SearchScreen>
                       fit: BoxFit.cover,
                       placeholder: (_, __) =>
                           const Center(child: CircularProgressIndicator()),
-                      errorWidget: (_, __, ___) => const Icon(Icons.broken_image),
+                      errorWidget: (_, __, ___) =>
+                          const Icon(Icons.broken_image),
                     ),
             ),
             Padding(
@@ -352,12 +363,14 @@ class _SearchScreenState extends State<SearchScreen>
                     novel.userName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: AppTheme.subtext),
+                    style:
+                        const TextStyle(fontSize: 11, color: AppTheme.subtext),
                   ),
                   if (novel.textLength > 0)
                     Text(
                       '${novel.textLength} 字',
-                      style: const TextStyle(fontSize: 10, color: AppTheme.subtext),
+                      style: const TextStyle(
+                          fontSize: 10, color: AppTheme.subtext),
                     ),
                 ],
               ),
@@ -389,7 +402,8 @@ class _SearchScreenState extends State<SearchScreen>
                         )
                       : null,
                   child: user.profileImage == null
-                      ? const Icon(Icons.person, size: 22, color: AppTheme.subtext)
+                      ? const Icon(Icons.person,
+                          size: 22, color: AppTheme.subtext)
                       : null,
                 ),
               ),
@@ -427,7 +441,8 @@ class _SearchScreenState extends State<SearchScreen>
                   foregroundColor:
                       user.isFollowed ? AppTheme.subtext : AppTheme.primary,
                   side: BorderSide(
-                    color: user.isFollowed ? AppTheme.divider : AppTheme.primary,
+                    color:
+                        user.isFollowed ? AppTheme.divider : AppTheme.primary,
                   ),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(18)),
@@ -500,15 +515,16 @@ class _SearchScreenState extends State<SearchScreen>
     final preview = _users[index];
     final add = !preview.user.isFollowed;
     setState(() {
-      _users[index] = preview.copyWith(user: preview.user.copyWith(isFollowed: add));
+      _users[index] =
+          preview.copyWith(user: preview.user.copyWith(isFollowed: add));
     });
     try {
       await context.read<PixivClient>().follow(preview.user.id, add: add);
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _users[index] = preview.copyWith(
-            user: preview.user.copyWith(isFollowed: !add));
+        _users[index] =
+            preview.copyWith(user: preview.user.copyWith(isFollowed: !add));
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('关注操作失败：$e')),

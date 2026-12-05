@@ -9,6 +9,7 @@ import '../core/download_manager.dart';
 import '../core/history_store.dart';
 import '../models/illust.dart';
 import '../state/app_state.dart';
+import 'search_screen.dart';
 import 'theme.dart';
 
 class IllustDetailScreen extends StatefulWidget {
@@ -59,23 +60,27 @@ class _IllustDetailScreenState extends State<IllustDetailScreen> {
                       ),
                       minScale: PhotoViewComputedScale.contained,
                       maxScale: PhotoViewComputedScale.covered * 3,
-                      heroAttributes: PhotoViewHeroAttributes(tag: 'illust-${illust.id}-$i'),
+                      heroAttributes: PhotoViewHeroAttributes(
+                          tag: 'illust-${illust.id}-$i'),
                     ),
                     itemCount: pages.length,
                     loadingBuilder: (_, __) => const Center(
-                        child: CircularProgressIndicator(color: AppTheme.primary)),
+                        child:
+                            CircularProgressIndicator(color: AppTheme.primary)),
                   ),
                   Positioned(
                     top: 40,
                     right: 12,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
                         color: Colors.black54,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text('1/${pages.length}',
-                          style: const TextStyle(color: Colors.white, fontSize: 11)),
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 11)),
                     ),
                   ),
                 ],
@@ -129,7 +134,9 @@ class _IllustDetailScreenState extends State<IllustDetailScreen> {
                     const SizedBox(height: 8),
                     Text(illust.caption!,
                         style: const TextStyle(
-                            fontSize: 13, color: AppTheme.subtext, height: 1.5)),
+                            fontSize: 13,
+                            color: AppTheme.subtext,
+                            height: 1.5)),
                   ],
                   const SizedBox(height: 14),
                   Wrap(
@@ -139,7 +146,12 @@ class _IllustDetailScreenState extends State<IllustDetailScreen> {
                         .map((t) => ActionChip(
                               label: Text('#$t',
                                   style: const TextStyle(fontSize: 11)),
-                              onPressed: () {},
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      SearchScreen(initialKeyword: t),
+                                ),
+                              ),
                               visualDensity: VisualDensity.compact,
                             ))
                         .toList(),
