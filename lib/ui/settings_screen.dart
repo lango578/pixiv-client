@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/clash_manager.dart';
 import '../core/constants.dart';
+import '../core/download_manager.dart';
 import '../core/filter_config.dart';
 import '../core/speed_monitor.dart';
 import '../core/speed_notify.dart';
@@ -24,6 +25,29 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  int _downloadConcurrency = 2;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (!mounted) return;
+      final saved = prefs.getInt(PrefKeys.downloadConcurrency);
+      if (saved == null) return;
+      final value = saved.clamp(1, 6);
+      context.read<DownloadManager>().concurrency = value;
+      setState(() => _downloadConcurrency = value);
+    });
+  }
+
+  Future<void> _setDownloadConcurrency(int value) async {
+    final clamped = value.clamp(1, 6);
+    setState(() => _downloadConcurrency = clamped);
+    context.read<DownloadManager>().concurrency = clamped;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(PrefKeys.downloadConcurrency, clamped);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -58,7 +82,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: '保存位置 · 并发下载数',
             pageBuilder: (ctx) {
               final state = ctx.watch<AppState>();
-              return _DownloadSection(state: state);
+              return _DownloadSection(
+                state: state,
+                concurrency: _downloadConcurrency,
+                onConcurrencyChanged: _setDownloadConcurrency,
+              );
             },
           ),
           _entry(
@@ -153,7 +181,11 @@ class _AccountSection extends StatelessWidget {
           subtitle: Text(state.loggedIn ? '令牌已保存，自动续期' : '登录后可用推荐 / 收藏 / 关注'),
           trailing: state.loggedIn
               ? TextButton(
-                  onPressed: () => state.client.logout(),
+                  onPressed: () async {
+                    await state.client.logout();
+                    // 双保险：client.onAuthChanged 已通知，这里再显式刷一次保证 UI 立即重建。
+                    state.refresh();
+                  },
                   child: const Text('退出'),
                 )
               : const Icon(Icons.chevron_right),
@@ -410,9 +442,15 @@ class _ClashSection extends StatelessWidget {
 }
 
 class _DownloadSection extends StatelessWidget {
-  const _DownloadSection({required this.state});
+  const _DownloadSection({
+    required this.state,
+    required this.concurrency,
+    required this.onConcurrencyChanged,
+  });
 
   final AppState state;
+  final int concurrency;
+  final ValueChanged<int> onConcurrencyChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -434,12 +472,12 @@ class _DownloadSection extends StatelessWidget {
           title: const Text('并发下载数'),
           subtitle: const Text('默认 2，最高 6'),
           trailing: DropdownButton<int>(
-            value: 2,
+            value: concurrency,
             items: [1, 2, 3, 4, 6]
                 .map((n) => DropdownMenuItem(value: n, child: Text('$n')))
                 .toList(),
             onChanged: (v) {
-              if (v != null) state.downloads.concurrency = v;
+              if (v != null) onConcurrencyChanged(v);
             },
           ),
         ),

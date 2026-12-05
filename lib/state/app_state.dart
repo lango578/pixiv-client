@@ -16,7 +16,9 @@ String _loopbackOrLocal(String host) {
 }
 
 class AppState extends ChangeNotifier {
-  AppState(this.client, this.downloads, this.prefs);
+  AppState(this.client, this.downloads, this.prefs) {
+    client.onAuthChanged = notifyListeners;
+  }
 
   final PixivClient client;
   final DownloadManager downloads;
@@ -41,6 +43,9 @@ class AppState extends ChangeNotifier {
   late int proxyPort;
 
   bool get loggedIn => client.isLoggedIn;
+
+  /// 登录态或外部驱动的数据变化时显式刷新所有 watch<AppState> 的页面。
+  void refresh() => notifyListeners();
 
   factory AppState.create({
     required PixivClient client,

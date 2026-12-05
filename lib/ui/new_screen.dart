@@ -19,6 +19,7 @@ class _NewScreenState extends State<NewScreen> {
   static const _pageSize = 20;
 
   List<Illust> _items = const [];
+  int _rawOffset = 0;
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
@@ -50,10 +51,13 @@ class _NewScreenState extends State<NewScreen> {
       _error = null;
     });
     try {
-      final items = await context.read<PixivClient>().newIllusts(limit: _pageSize);
+      final items =
+          await context.read<PixivClient>().newIllusts(limit: _pageSize);
       if (!mounted) return;
       setState(() {
         _items = items;
+        // 本地列表经过广告过滤，服务端 offset 必须按原始请求量推进。
+        _rawOffset = _pageSize;
         _hasMore = items.length == _pageSize;
       });
     } catch (e) {
@@ -69,10 +73,11 @@ class _NewScreenState extends State<NewScreen> {
     try {
       final more = await context
           .read<PixivClient>()
-          .newIllusts(offset: _items.length, limit: _pageSize);
+          .newIllusts(offset: _rawOffset, limit: _pageSize);
       if (!mounted) return;
       setState(() {
         _items = [..._items, ...more];
+        _rawOffset += _pageSize;
         _hasMore = more.length == _pageSize;
       });
     } catch (_) {
@@ -82,7 +87,8 @@ class _NewScreenState extends State<NewScreen> {
     }
   }
 
-  Widget _message(String text, {required IconData icon, VoidCallback? onRetry}) {
+  Widget _message(String text,
+      {required IconData icon, VoidCallback? onRetry}) {
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
@@ -145,7 +151,8 @@ class _NewScreenState extends State<NewScreen> {
                             illust: illust,
                             onTap: () => Navigator.of(context).push(
                               MaterialPageRoute(
-                                builder: (_) => IllustDetailScreen(illust: illust),
+                                builder: (_) =>
+                                    IllustDetailScreen(illust: illust),
                               ),
                             ),
                           );

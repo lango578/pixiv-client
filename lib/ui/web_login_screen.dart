@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../core/clash_manager.dart';
 import '../core/client.dart';
 import '../core/constants.dart';
+import '../state/app_state.dart';
 import 'theme.dart';
 
 /// App 内 OAuth PKCE 登录页。
@@ -44,12 +45,13 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
   List<String>? _sortedNodeNames;
   static const int _failedLatencyMs = 9999;
 
-  // 登录页必须先确认内置内核已监听 7890，否则 WebView 指向空端口会灰屏。
+  // 登录页必须先确认内置内核已监听 mixed-port，否则 WebView 指向空端口会灰屏。
   bool _coreReady = false;
   bool _coreChecking = true;
   Timer? _probeTimer;
   Socket? _probeSocket;
   int _probeAttempt = 0;
+  bool _usingFallbackPort = false;
 
   static const int _maxCoreProbeAttempts = 12;
   static const Duration _probeInterval = Duration(seconds: 1);
@@ -77,16 +79,22 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
     _ensureCoreReady();
   }
 
-  /// 轮询探测 127.0.0.1:7890，确认内核已真正监听后再允许加载 WebView。
+  /// 轮询探测 ClashManager 当前 mixed-port，确认内核已真正监听后再允许加载 WebView。
   /// 每秒一次、单次连接 2 秒超时，最多等 12 秒；超时只显示错误，不加载页面。
   Future<void> _ensureCoreReady() async {
+    _cacheClashManager();
     _probeTimer?.cancel();
     _probeAttempt = 0;
     if (mounted) {
+      _usingFallbackPort = _clashManager == null;
       setState(() {
         _coreChecking = true;
         _coreReady = false;
         _error = null;
+        if (_usingFallbackPort) {
+          _notice = '未读到 Clash 内核配置，暂用默认端口 127.0.0.1:7890 探测；'
+              '若内核端口不同，请回首页等加速启动后重试';
+        }
       });
     }
     await _probeCoreOnce();
@@ -108,9 +116,10 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
 
     _probeAttempt++;
     try {
+      final proxy = _resolveProxy();
       final socket = await Socket.connect(
         InternetAddress.loopbackIPv4,
-        7890,
+        proxy.port,
         timeout: _probeConnectTimeout,
       );
       _probeSocket = socket;
@@ -175,6 +184,18 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
     }
   }
 
+  /// 探测/代理都跟随 ClashManager 解析出的实际 mixed-port；
+  /// 内核未就绪（无订阅/解析失败）时回退内置默认端口并提示。
+  ({String host, int port, String proxyRule}) _resolveProxy() {
+    final manager = _clashManager;
+    final hasUsableConfig = manager != null &&
+        manager.proxyHost.isNotEmpty &&
+        manager.proxyPort > 0;
+    final host = hasUsableConfig ? manager.proxyHost : '127.0.0.1';
+    final port = hasUsableConfig ? manager.proxyPort : 7890;
+    return (host: host, port: port, proxyRule: '$host:$port');
+  }
+
   /// 判断是否为网络类加载错误：命中原生 error code 或 message 关键字。
   static bool _isNetworkLoadError(int code, String message) {
     // Android WebView 的 onLoadError 给的是 ERROR_* 常量（小负值）；
@@ -201,14 +222,15 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
         upper.contains('PROXY');
   }
 
-  /// 内核切节点会重启 7890 端口，等待端口恢复后再 reload。
+  /// 内核切节点会重启 mixed-port，等待端口恢复后再 reload。
   Future<void> _waitForCorePort() async {
+    final proxy = _resolveProxy();
     for (var i = 0; i < 20; i++) {
       if (!mounted) return;
       try {
         final socket = await Socket.connect(
           InternetAddress.loopbackIPv4,
-          7890,
+          proxy.port,
           timeout: const Duration(milliseconds: 500),
         );
         socket.destroy();
@@ -298,11 +320,14 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
   Future<void> _handleCode(String code) async {
     if (_handlingCode) return;
     _handlingCode = true;
-    // 先取 client，避免 await 之后再访问 BuildContext。
+    // 先取依赖，避免 await 之后再访问 BuildContext。
     final client = context.read<PixivClient>();
+    final appState = context.read<AppState>();
     if (mounted) setState(() => _busy = true);
     try {
       await client.loginWithCode(code, _verifier);
+      // 双保险：client.onAuthChanged 已通知，这里再显式刷一次确保首页重建。
+      appState.refresh();
       // 成功路径保持 _handlingCode=true：页面即将 pop，避免 onLoadStart 二次触发。
       if (mounted && Navigator.of(context).canPop()) {
         Navigator.of(context).pop(true);
@@ -445,11 +470,12 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                               onWebViewCreated: (controller) async {
                                 _webController = controller;
                                 // 关键：先设代理，再加载登录页。否则首屏走直连（国内打不开）→ 灰屏。
+                                final proxy = _resolveProxy();
                                 try {
                                   await ProxyController.instance().setProxyOverride(
                                     settings: ProxySettings(
                                       proxyRules: <ProxyRule>[
-                                        ProxyRule(url: ClashConfig.defaultMixedPort),
+                                        ProxyRule(url: proxy.proxyRule),
                                       ],
                                     ),
                                   );

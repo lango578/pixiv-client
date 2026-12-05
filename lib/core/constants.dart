@@ -15,7 +15,8 @@ class ApiConstants {
   static const String _clientSecretB64 =
       'bHNBQ3lDRDk0RmhEVXRHVFhpM1F6Y0ZFMnVVMWhxdERhS2VxcmR3ag==';
   static String get clientId => utf8.decode(base64.decode(_clientIdB64));
-  static String get clientSecret => utf8.decode(base64.decode(_clientSecretB64));
+  static String get clientSecret =>
+      utf8.decode(base64.decode(_clientSecretB64));
   static const String redirectUri =
       'https://app-api.pixiv.net/web/v1/users/auth/pixiv/callback';
   static const String userAgent =
@@ -56,6 +57,7 @@ class PrefKeys {
   static const proxyHost = 'vpn.proxy_host';
   static const proxyPort = 'vpn.proxy_port';
   static const downloadDir = 'download.dir';
+  static const downloadConcurrency = 'download.concurrency';
 
   // 通知栏实时网速
   static const notifySpeed = 'notify.speed';

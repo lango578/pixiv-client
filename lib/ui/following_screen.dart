@@ -21,6 +21,7 @@ class _FollowingScreenState extends State<FollowingScreen> {
   static const _pageSize = 20;
 
   List<Illust> _items = const [];
+  int _rawOffset = 0;
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
@@ -65,6 +66,7 @@ class _FollowingScreenState extends State<FollowingScreen> {
     if (!context.read<AppState>().loggedIn) {
       setState(() {
         _items = const [];
+        _rawOffset = 0;
         _loading = false;
         _loadingMore = false;
         _hasMore = true;
@@ -82,6 +84,8 @@ class _FollowingScreenState extends State<FollowingScreen> {
       if (!mounted) return;
       setState(() {
         _items = items;
+        // 本地列表经过广告过滤，服务端 offset 必须按原始请求量推进。
+        _rawOffset = _pageSize;
         _hasMore = items.length == _pageSize;
       });
     } catch (e) {
@@ -98,10 +102,11 @@ class _FollowingScreenState extends State<FollowingScreen> {
     try {
       final more = await context
           .read<PixivClient>()
-          .followingIllusts(offset: _items.length, limit: _pageSize);
+          .followingIllusts(offset: _rawOffset, limit: _pageSize);
       if (!mounted) return;
       setState(() {
         _items = [..._items, ...more];
+        _rawOffset += _pageSize;
         _hasMore = more.length == _pageSize;
       });
     } catch (_) {
@@ -111,7 +116,8 @@ class _FollowingScreenState extends State<FollowingScreen> {
     }
   }
 
-  Widget _message(String text, {required IconData icon, VoidCallback? onRetry}) {
+  Widget _message(String text,
+      {required IconData icon, VoidCallback? onRetry}) {
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
@@ -150,8 +156,7 @@ class _FollowingScreenState extends State<FollowingScreen> {
       body: !loggedIn
           ? RefreshIndicator(
               onRefresh: _refresh,
-              child: _message('登录后可查看关注用户的新作',
-                  icon: Icons.login, onRetry: () {
+              child: _message('登录后可查看关注用户的新作', icon: Icons.login, onRetry: () {
                 Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => const LoginScreen()),
                 );

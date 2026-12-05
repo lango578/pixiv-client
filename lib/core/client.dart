@@ -36,13 +36,17 @@ class PixivClient {
   PixivClient({Dio? dio, Dio? imageDio, SharedPreferences? prefs})
       : _prefs = prefs,
         _dio = dio ?? Dio(),
-        _imageDio = imageDio ?? Dio() {
+        _imageDio = imageDio ?? Dio(),
+        _auth = Dio() {
     _configure(_dio, withAuth: true);
     _configure(_imageDio, withAuth: false);
+    _configureAuth();
   }
 
   final Dio _dio;
   final Dio _imageDio;
+  /// OAuth（code→token / refresh 续期）专用 Dio，与业务 Dio 一样受 applyProxy 管理。
+  final Dio _auth;
   SharedPreferences? _prefs;
   AuthTokens? _tokens;
   Future<AuthTokens?>? _refreshing;
@@ -50,8 +54,15 @@ class PixivClient {
   int _proxyPort = 10809;
   bool _accelerate = false;
 
+  /// 登录态变化（登录成功写盘 / 退出清盘）后回调，上层据此刷新 UI。
+  VoidCallback? onAuthChanged;
+
   /// 连续请求失败时回调，上层可自动切换节点。60 秒节流在拦截器内处理。
   VoidCallback? onSlowNetwork;
+  /// token 续期最终失败时回调（无 refresh token / 网络或服务端错误），
+  /// 上层可据此提示用户重新登录，避免 refresh() 静默返回 null 导致掉登录无感知。
+  void Function(String reason)? onRefreshFailed;
+  String? _lastRefreshError;
   int _consecutiveFailures = 0;
   DateTime _lastSlowNotify = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -139,7 +150,7 @@ class PixivClient {
       'redirect_uri': ApiConstants.redirectUri,
       'include_policy': 'true',
     };
-    final r = await _authDio().post('/auth/token', data: body);
+    final r = await _auth.post('/auth/token', data: body);
     return _saveTokens(r.data as Map<String, dynamic>);
   }
 
@@ -152,7 +163,7 @@ class PixivClient {
       'grant_type': 'refresh_token',
       'include_policy': 'true',
     };
-    final r = await _authDio().post('/auth/token', data: body);
+    final r = await _auth.post('/auth/token', data: body);
     // 校验通过（拿到有效令牌）后才由 _saveTokens 写盘；
     // 响应缺 refresh_token 时沿用本次传入的 token。
     final data = Map<String, dynamic>.from(r.data as Map);
@@ -160,14 +171,14 @@ class PixivClient {
     return _saveTokens(data);
   }
 
-  Dio _authDio() {
-    final d = Dio(BaseOptions(
+  void _configureAuth() {
+    _auth.options = BaseOptions(
       baseUrl: ApiConstants.authUrl.replaceFirst('/auth/token', ''),
       connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 20),
       headers: {'User-Agent': ApiConstants.userAgent},
       validateStatus: (s) => s != null && s < 500,
-    ));
-    return d;
+    );
   }
 
   Future<AuthTokens?> ensureToken() async {
@@ -177,23 +188,44 @@ class PixivClient {
     return refresh();
   }
 
+  /// 最近一次续期失败的原因（成功续期或退出登录后清空）。
+  String? get lastRefreshError => _lastRefreshError;
+
   Future<AuthTokens?> refresh() async {
     if (_refreshing != null) return _refreshing!;
+    _lastRefreshError = null;
     _refreshing = _doRefresh();
     try {
-      return await _refreshing!;
+      final t = await _refreshing!;
+      final reason = _lastRefreshError;
+      if (t == null && reason != null) {
+        // 明确提示上层：续期失败，需要重新登录（不再静默掉登录）。
+        debugPrint('token 续期失败：$reason，请重新登录');
+        try { onRefreshFailed?.call(reason); } catch (_) {}
+      }
+      return t;
     } finally {
       _refreshing = null;
     }
   }
 
+  void _recordRefreshFailure(String reason) {
+    _lastRefreshError = reason;
+    debugPrint('refresh token 失败: $reason');
+  }
+
   Future<AuthTokens?> _doRefresh() async {
     final old = _tokens?.refreshToken;
-    if (old == null) return null;
+    if (old == null) {
+      _recordRefreshFailure('没有可用的 refresh token，请重新登录');
+      return null;
+    }
     try {
-      return await loginWithRefreshToken(old);
+      final t = await loginWithRefreshToken(old);
+      _lastRefreshError = null;
+      return t;
     } catch (e) {
-      debugPrint('refresh token 失败: $e');
+      _recordRefreshFailure(e.toString());
       return null;
     }
   }
@@ -213,16 +245,19 @@ class PixivClient {
     await _prefs!.setString(PrefKeys.refreshToken, t.refreshToken);
     await _prefs!.setInt(PrefKeys.expiresAt, expires.millisecondsSinceEpoch);
     if (t.userId != null) await _prefs!.setInt(PrefKeys.userId, t.userId!);
+    onAuthChanged?.call();
     return t;
   }
 
   Future<void> logout() async {
     _tokens = null;
+    _lastRefreshError = null;
     _prefs ??= await SharedPreferences.getInstance();
     await _prefs!.remove(PrefKeys.accessToken);
     await _prefs!.remove(PrefKeys.refreshToken);
     await _prefs!.remove(PrefKeys.expiresAt);
     await _prefs!.remove(PrefKeys.userId);
+    onAuthChanged?.call();
   }
 
   // ---------------- API ----------------
@@ -494,21 +529,28 @@ class PixivClient {
     await applyProxy();
   }
 
+  /// 是否属于必须走代理的 Pixiv 域名。oauth.secure.pixiv.net 虽以 pixiv.net
+  /// 结尾，仍显式列出，保证 token 换取 / 续期在受限网络下也可用。
+  static bool _needProxyFor(Uri uri) {
+    final h = uri.host.toLowerCase();
+    return h == 'oauth.secure.pixiv.net' ||
+        h.endsWith('pixiv.net') ||
+        h.endsWith('pixivusercontent.com') ||
+        h.endsWith('pximg.net');
+  }
+
   Future<void> applyProxy() async {
     if (!_accelerate || _proxyHost == null || _proxyHost!.isEmpty) {
       _dio.httpClientAdapter = IOHttpClientAdapter();
       _imageDio.httpClientAdapter = IOHttpClientAdapter();
+      _auth.httpClientAdapter = IOHttpClientAdapter();
       return;
     }
     final adapter = IOHttpClientAdapter(createHttpClient: () {
       final client = HttpClient();
       client.findProxy = (uri) {
         // 仅对 Pixiv 域名走代理，其它直连，避免全局拖慢
-        final h = uri.host.toLowerCase();
-        final needProxy = h.endsWith('pixiv.net') ||
-            h.endsWith('pixivusercontent.com') ||
-            h.endsWith('pximg.net');
-        return needProxy
+        return _needProxyFor(uri)
             ? 'PROXY $_proxyHost:$_proxyPort'
             : HttpClient.findProxyFromEnvironment(uri);
       };
@@ -521,6 +563,9 @@ class PixivClient {
       c.findProxy = (uri) => 'PROXY $_proxyHost:$_proxyPort';
       return c;
     });
+    // P0-1：auth dio 之前每次 new Dio()，未套 adapter，受限网络下登录/续期直连卡死。
+    // OAuth 只走白名单代理，不影响其它请求。
+    _auth.httpClientAdapter = adapter;
   }
 
   /// 生成 PKCE code_verifier / code_challenge 的辅助函数

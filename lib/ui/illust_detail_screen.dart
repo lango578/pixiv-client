@@ -8,6 +8,7 @@ import '../core/client.dart';
 import '../core/download_manager.dart';
 import '../core/history_store.dart';
 import '../models/illust.dart';
+import '../models/user.dart';
 import '../state/app_state.dart';
 import 'search_screen.dart';
 import 'theme.dart';
@@ -22,11 +23,29 @@ class IllustDetailScreen extends StatefulWidget {
 }
 
 class _IllustDetailScreenState extends State<IllustDetailScreen> {
+  int _currentPage = 0;
+  late PixivUser _user;
+
   @override
   void initState() {
     super.initState();
+    _user = widget.illust.user ?? const PixivUser(id: 0, name: '');
     // 只记录元数据，不缓存作品文件；异步写入失败不影响浏览。
     HistoryStore.instance.record(widget.illust).catchError((Object _) {});
+  }
+
+  Future<void> _toggleFollow() async {
+    final add = !_user.isFollowed;
+    setState(() => _user = _user.copyWith(isFollowed: add));
+    try {
+      await context.read<PixivClient>().follow(_user.id, add: add);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _user = _user.copyWith(isFollowed: !add));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('关注操作失败：$e')),
+      );
+    }
   }
 
   @override
@@ -64,6 +83,10 @@ class _IllustDetailScreenState extends State<IllustDetailScreen> {
                           tag: 'illust-${illust.id}-$i'),
                     ),
                     itemCount: pages.length,
+                    onPageChanged: (i) {
+                      if (!mounted) return;
+                      setState(() => _currentPage = i);
+                    },
                     loadingBuilder: (_, __) => const Center(
                         child:
                             CircularProgressIndicator(color: AppTheme.primary)),
@@ -78,7 +101,7 @@ class _IllustDetailScreenState extends State<IllustDetailScreen> {
                         color: Colors.black54,
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Text('1/${pages.length}',
+                      child: Text('${_currentPage + 1}/${pages.length}',
                           style: const TextStyle(
                               color: Colors.white, fontSize: 11)),
                     ),
@@ -99,22 +122,20 @@ class _IllustDetailScreenState extends State<IllustDetailScreen> {
                       children: [
                         CircleAvatar(
                           radius: 22,
-                          backgroundImage: illust.user!.profileImage != null
-                              ? CachedNetworkImageProvider(
-                                  illust.user!.profileImage!,
+                          backgroundImage: _user.profileImage != null
+                              ? CachedNetworkImageProvider(_user.profileImage!,
                                   headers: client.imageHeaders())
                               : null,
                           backgroundColor: AppTheme.divider,
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Text(illust.user!.name,
+                          child: Text(_user.name,
                               style: const TextStyle(
                                   fontSize: 15, fontWeight: FontWeight.bold)),
                         ),
                         OutlinedButton(
-                          onPressed: () => client.follow(illust.user!.id,
-                              add: !illust.user!.isFollowed),
+                          onPressed: _toggleFollow,
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppTheme.primary,
                             side: const BorderSide(color: AppTheme.primary),
@@ -122,7 +143,7 @@ class _IllustDetailScreenState extends State<IllustDetailScreen> {
                                 borderRadius: BorderRadius.circular(18)),
                             minimumSize: const Size(64, 32),
                           ),
-                          child: Text(illust.user!.isFollowed ? '已关注' : '关注'),
+                          child: Text(_user.isFollowed ? '已关注' : '关注'),
                         ),
                       ],
                     ),
@@ -191,11 +212,6 @@ class _IllustDetailScreenState extends State<IllustDetailScreen> {
                     color: saved ? Colors.pink : AppTheme.text),
                 onPressed: () => state.toggleBookmark(illust),
                 tooltip: '收藏',
-              ),
-              IconButton(
-                icon: const Icon(Icons.share_outlined),
-                onPressed: () {},
-                tooltip: '分享',
               ),
               const SizedBox(width: 8),
               // 核心：下载按钮
