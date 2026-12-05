@@ -9,6 +9,8 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
 /**
@@ -147,33 +149,99 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         val fixed = forceMixedPort(configYaml, mixedPort)
         val cfgFile = File(workDir, "config.yaml")
         FileOutputStream(cfgFile).use { it.write(fixed.toByteArray()) }
+        emit("配置字节数: ${fixed.toByteArray().size}, 含 mixed-port: ${fixed.contains("mixed-port:")}, 含 proxies: ${fixed.contains("proxies:")}, 含 proxy-groups: ${fixed.contains("proxy-groups:")}")
+        emit("配置文件: ${cfgFile.absolutePath}")
 
         // 3. 启动内核
         val pb = ProcessBuilder(exe.absolutePath, "-d", workDir.absolutePath,
             "-f", cfgFile.absolutePath)
         pb.directory(workDir)
+        pb.environment()["LD_LIBRARY_PATH"] = listOf(
+            exe.parentFile?.absolutePath.orEmpty(),
+            pb.environment()["LD_LIBRARY_PATH"].orEmpty()
+        ).filter { it.isNotBlank() }.joinToString(File.pathSeparator)
         pb.redirectErrorStream(true)
-        val p = pb.start()
+        val p = try {
+            pb.start()
+        } catch (e: Throwable) {
+            emit("内核进程启动失败: ${e.javaClass.simpleName}: ${e.message}")
+            return false
+        }
         process = p
         running = true
+        emit("内核进程已启动")
 
-        // 4. 把内核日志推给 Dart
+        // 4. 把内核日志推给 Dart。早期输出先入队，启动同步诊断阶段优先 emit，
+        //    这样即使进程秒退也能看到自己的错误输出。
+        val earlyLines = LinkedBlockingQueue<String>()
         Thread {
             try {
                 p.inputStream.bufferedReader().forEachLine { line ->
-                    Log.i(TAG, line)
+                    earlyLines.offer(line)
                     emit(line)
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                emit("内核日志读取异常: ${e.message}")
             } finally {
-                running = false
+                // 只有“当前进程”真的退出时才清 running：
+                // 旧逻辑在日志流 EOF 时无条件 running=false，进程秒退会让状态立刻失真；
+                // 同时避免旧进程退出误清掉后来启动的新进程状态。
+                if (!p.isAlive && process === p) running = false
             }
         }.apply { isDaemon = true }.start()
 
-        // 5. 等端口就绪（最多 6 秒）
-        val ok = waitForPort("127.0.0.1", mixedPort, 6000)
-        emit(if (ok) "core ready on $mixedPort" else "core started but port not ready")
+        // 5. 启动后短等待，抓第一批内核自身日志；这是判断“秒退原因”的关键证据。
+        try { Thread.sleep(300) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        emit("内核进程存活(300ms): ${p.isAlive}")
+        drainEarlyLines(earlyLines, 8)
+
+        // 6. 等端口就绪（第一阶段最多 6 秒）
+        var ok = waitForPort("127.0.0.1", mixedPort, 6000, p)
+        if (!ok && p.isAlive) {
+            // 真机慢启动兜底：进程还活着就再给 6 秒，总共 12 秒。
+            emit("端口首轮 6 秒未就绪但内核仍存活，继续等待 6 秒")
+            ok = waitForPort("127.0.0.1", mixedPort, 6000, p)
+        }
+
+        if (!ok) {
+            if (p.isAlive) emit("core started but port not ready（内核仍存活，已等待 12 秒）")
+            else emit("core exited before port ready")
+            reportProcessExit(p, earlyLines)
+        } else {
+            emit("端口就绪, 内核进程存活=${p.isAlive}")
+            emit("core ready on $mixedPort")
+        }
         return ok
+    }
+
+    private fun drainEarlyLines(
+        queue: LinkedBlockingQueue<String>,
+        max: Int,
+        waitMs: Long = 50
+    ): Boolean {
+        var n = 0
+        while (max <= 0 || n < max) {
+            val line = queue.poll(waitMs, TimeUnit.MILLISECONDS)
+            if (line == null) break
+            emit("内核早期输出: $line")
+            n++
+        }
+        return n > 0
+    }
+
+    private fun reportProcessExit(p: Process, queue: LinkedBlockingQueue<String>) {
+        if (p.isAlive) {
+            emit("内核退出诊断: 进程仍存活，无 exitCode")
+            return
+        }
+        val exit = try { p.exitValue() } catch (e: Throwable) { -999 }
+        emit("内核退出诊断: exitCode=$exit")
+        // 只从队列取后台线程已读到的行，绝不再对同一个 inputStream 二次 readText——
+        // 那会和后台 forEachLine 竞争读取，导致输出丢失或抛 Stream closed。
+        val hadEarly = drainEarlyLines(queue, 0, 300)
+        if (!hadEarly) {
+            emit("内核退出诊断: 未捕获到内核输出（可能在动态链接/SELinux 阶段即退出，或输出未被 EventSink 消费）")
+        }
     }
 
     // 订阅内容来自远端，交给内核前必须做白名单过滤：
@@ -277,17 +345,28 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         return out.toString()
     }
 
-    private fun waitForPort(host: String, port: Int, timeoutMs: Long): Boolean {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
+    private fun waitForPort(host: String, port: Int, timeoutMs: Long, p: Process? = null): Boolean {
+        val started = System.nanoTime()
+        val totalSeconds = (timeoutMs / 1000).coerceAtLeast(1L)
+        var lastLoggedSecond = -1L
+        while (true) {
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000L
+            if (elapsedMs >= timeoutMs) break
             try {
                 java.net.Socket().use { s ->
                     s.connect(java.net.InetSocketAddress(host, port), 400)
                     return true
                 }
             } catch (_: Throwable) {
-                Thread.sleep(200)
+                // 端口不通时继续轮询；进程退出也只作为诊断，不提前 return，
+                // 让 6 秒逐秒日志完整落地。
             }
+            val elapsedSecond = ((System.nanoTime() - started) / 1_000_000_000L) + 1
+            if (elapsedSecond != lastLoggedSecond) {
+                lastLoggedSecond = elapsedSecond
+                emit("等待端口 $host:$port ($elapsedSecond/$totalSeconds), 内核存活=${p?.isAlive ?: "unknown"}")
+            }
+            try { Thread.sleep(200) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
         }
         return false
     }
@@ -301,6 +380,7 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
     }
 
     private fun emit(msg: String) {
+        Log.i(TAG, msg)
         events?.success(msg)
     }
 
