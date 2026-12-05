@@ -94,29 +94,54 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         val workDir = File(ctx.filesDir, "mihomo")
         if (!workDir.exists()) workDir.mkdirs()
 
-        // 1. 取得可执行内核：三路回退
-        //    a) 系统已提取到 nativeLibraryDir
-        //    b) 直接从 base.apk 的 lib/<abi>/libmihomo.so 解压（现代 AGP 默认不落地）
-        //    c) 之前已缓存的可执行文件
-        val exe = File(workDir, "mihomo")
+        // 1. 取得可执行内核
+        //    真机关键修复：nativeLibraryDir 里的 .so 由系统解压，自带执行权限且所在目录允许 exec。
+        //    旧逻辑把它复制到 filesDir/mihomo 再 setExecutable——部分真机 setExecutable 静默失败、
+        //    filesDir 的 SELinux 上下文不允许执行 → ProcessBuilder 抛 error=13 Permission denied。
+        //    现在：nativeLibraryDir 存在就"直接执行原文件"，不复制。
         val fromLib = File(ctx.applicationInfo.nativeLibraryDir, "libmihomo.so")
-        when {
-            fromLib.exists() -> {
-                emit("内核来源: nativeLibraryDir")
-                fromLib.copyTo(exe, overwrite = true)
-            }
-            extractCoreFromApk(ctx, exe) -> {
-                emit("内核来源: APK 解压")
-            }
-            exe.exists() -> {
-                emit("内核来源: 已缓存")
-            }
-            else -> {
-                emit("内核文件缺失，无法启动")
-                return false
+        val exe: File
+        if (fromLib.exists() && fromLib.canExecute()) {
+            emit("内核来源: nativeLibraryDir（直接执行）")
+            exe = fromLib
+        } else {
+            val cached = File(workDir, "mihomo")
+            when {
+                fromLib.exists() -> {
+                    // 存在但暂不可执行：仍优先用系统文件，后面统一 chmod 兜底
+                    emit("内核来源: nativeLibraryDir（权限待修复）")
+                    exe = fromLib
+                }
+                extractCoreFromApk(ctx, cached) -> {
+                    emit("内核来源: APK 解压")
+                    exe = cached
+                }
+                cached.exists() -> {
+                    emit("内核来源: 已缓存")
+                    exe = cached
+                }
+                else -> {
+                    emit("内核文件缺失，无法启动")
+                    return false
+                }
             }
         }
-        exe.setExecutable(true, false)
+
+        // 2. 执行权限兜底：setExecutable + 底层 Os.chmod(0755)，并输出诊断到日志中心
+        if (!exe.canExecute()) {
+            emit("内核无执行权限，尝试修复: ${exe.absolutePath}")
+            val ok = exe.setExecutable(true, false)
+            emit("setExecutable 返回: $ok")
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                    android.system.Os.chmod(exe.absolutePath, 493) // 0755
+                    emit("Os.chmod 0755 完成")
+                }
+            } catch (e: Throwable) {
+                emit("Os.chmod 失败: ${e.message}")
+            }
+        }
+        emit("内核最终路径: ${exe.absolutePath} canExecute=${exe.canExecute()}")
 
         // 2. 写配置（强制 mixed-port，避免订阅里的端口与 App 不一致）
         val fixed = forceMixedPort(configYaml, mixedPort)
