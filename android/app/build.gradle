@@ -34,6 +34,14 @@ android {
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
+    packagingOptions {
+        // 强制压缩 jniLibs：让系统把 libmihomo.so 解压到 nativeLibraryDir（可执行）。
+        // 若 STORED，系统会 mmap APK 内的 so，nativeLibraryDir 为空，
+        // 只能解压到 filesDir——真机 SELinux 禁止执行那里 → error=13。
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
 }
 
 flutter {
