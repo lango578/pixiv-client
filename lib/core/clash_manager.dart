@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yaml/yaml.dart';
@@ -64,7 +65,16 @@ class ClashManager extends ChangeNotifier {
           receiveTimeout: const Duration(seconds: 45),
           headers: {'User-Agent': 'Clash-for-Windows/0.20.0'},
           validateStatus: (s) => s != null && s < 400,
-        ));
+        )) {
+    if (dio == null) {
+      // 订阅拉取发生在内核启动前：跟随系统代理环境变量，没配置则直连。
+      _dio.httpClientAdapter = IOHttpClientAdapter(createHttpClient: () {
+        final client = HttpClient();
+        client.findProxy = HttpClient.findProxyFromEnvironment;
+        return client;
+      });
+    }
+  }
 
   final SharedPreferences prefs;
   final Dio _dio;

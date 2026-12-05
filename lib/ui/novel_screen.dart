@@ -220,6 +220,9 @@ class _NovelScreenState extends State<NovelScreen>
                   : CachedNetworkImage(
                       imageUrl: novel.thumbUrl,
                       httpHeaders: client.imageHeaders(),
+                      // 小说列表 2 列缩略图限制解码尺寸。
+                      memCacheWidth: 300,
+                      memCacheHeight: 300,
                       fit: BoxFit.cover,
                       placeholder: (_, __) =>
                           const Center(child: CircularProgressIndicator()),

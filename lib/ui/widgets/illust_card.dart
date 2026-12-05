@@ -38,6 +38,9 @@ class IllustCard extends StatelessWidget {
                   child: CachedNetworkImage(
                     imageUrl: illust.image.bestThumb,
                     httpHeaders: client.imageHeaders(),
+                    // 列表缩略图按约 2 列卡片宽度限制解码尺寸，压低内存峰值。
+                    memCacheWidth: 300,
+                    memCacheHeight: 400,
                     fit: BoxFit.cover,
                     placeholder: (_, __) => Container(color: AppTheme.divider),
                     errorWidget: (_, __, ___) => Container(
@@ -81,9 +84,14 @@ class IllustCard extends StatelessWidget {
                         CircleAvatar(
                           radius: 9,
                           backgroundImage: illust.user!.profileImage != null
-                              ? CachedNetworkImageProvider(
-                                  illust.user!.profileImage!,
-                                  headers: client.imageHeaders(),
+                              // 头像按 18px 半径渲染，用 ResizeImage 限小解码尺寸。
+                              ? ResizeImage(
+                                  CachedNetworkImageProvider(
+                                    illust.user!.profileImage!,
+                                    headers: client.imageHeaders(),
+                                  ),
+                                  width: 80,
+                                  height: 80,
                                 )
                               : null,
                           backgroundColor: AppTheme.divider,

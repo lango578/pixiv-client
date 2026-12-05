@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -37,6 +39,8 @@ class AppState extends ChangeNotifier {
   String searchKeyword = '';
   String rankMode = 'day';
 
+  StreamSubscription<String>? _vpnSub;
+
   late AccelerateMode accelerateMode;
   bool vpnActive = false;
   late String proxyHost;
@@ -61,11 +65,18 @@ class AppState extends ChangeNotifier {
   }
 
   void _listenVpn() {
-    VpnBridge.instance.status.listen((s) {
+    _vpnSub = VpnBridge.instance.status.listen((s) {
       vpnActive = s.toLowerCase().contains('connected') ||
           s.toLowerCase().contains('已连接');
       notifyListeners();
     });
+  }
+
+  @override
+  void dispose() {
+    _vpnSub?.cancel();
+    _vpnSub = null;
+    super.dispose();
   }
 
   Future<void> setAccelerateMode(AccelerateMode mode) async {

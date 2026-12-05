@@ -268,6 +268,13 @@ class PixivClient {
     return Map<String, dynamic>.from(r.data as Map);
   }
 
+  Map<String, dynamic> _requireObject(
+      Map<String, dynamic> body, String key, String message) {
+    final value = body[key];
+    if (value is! Map) throw FormatException(message);
+    return Map<String, dynamic>.from(value);
+  }
+
   Future<List<Illust>> illustFeed({
     String restrict = 'all',
     int offset = 0,
@@ -393,7 +400,7 @@ class PixivClient {
   Future<List<Novel>> userNovels(int userId,
       {int offset = 0, int limit = 20}) async {
     final body = await _getJson('/v1/user/novels', queryParameters: {
-      'userId': userId,
+      'user_id': userId,
       'offset': offset,
       'limit': limit,
       'filter': 'for_android',
@@ -420,14 +427,16 @@ class PixivClient {
       'illust_id': id,
       'filter': 'for_ios',
     });
-    return Illust.fromJson(Map<String, dynamic>.from(body['illust'] as Map));
+    return Illust.fromJson(
+        _requireObject(body, 'illust', '作品数据格式异常，请稍后重试'));
   }
 
   Future<UgoiraMeta> ugoiraMeta(int id) async {
     final body = await _getJson('/v1/ugoira/metadata', queryParameters: {
       'illust_id': id,
     });
-    return UgoiraMeta.fromJson(Map<String, dynamic>.from(body['ugoira_meta'] as Map));
+    return UgoiraMeta.fromJson(
+        _requireObject(body, 'ugoira_meta', '作品数据格式异常，请稍后重试'));
   }
 
   Future<PixivUser> userDetail(int id) async {
@@ -436,7 +445,7 @@ class PixivClient {
       'filter': 'for_ios',
     });
     return PixivUser.fromJson(
-        Map<String, dynamic>.from(body['user'] as Map? ?? const {}));
+        _requireObject(body, 'user', '用户数据格式异常，请稍后重试'));
   }
 
   Future<void> bookmark(int illustId, {bool add = true}) async {

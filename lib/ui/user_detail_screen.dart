@@ -166,9 +166,14 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                 radius: 34,
                 backgroundColor: AppTheme.divider,
                 backgroundImage: _user.profileImage != null
-                    ? CachedNetworkImageProvider(
-                        _user.profileImage!,
-                        headers: client.imageHeaders(),
+                    // 头像按 34px 半径显示，用 ResizeImage 限制解码尺寸。
+                    ? ResizeImage(
+                        CachedNetworkImageProvider(
+                          _user.profileImage!,
+                          headers: client.imageHeaders(),
+                        ),
+                        width: 80,
+                        height: 80,
                       )
                     : null,
                 child: _user.profileImage == null
@@ -350,6 +355,9 @@ class _UserDetailScreenState extends State<UserDetailScreen>
                   : CachedNetworkImage(
                       imageUrl: novel.thumbUrl,
                       httpHeaders: client.imageHeaders(),
+                      // 2 列小说缩略图限制解码尺寸。
+                      memCacheWidth: 300,
+                      memCacheHeight: 300,
                       fit: BoxFit.cover,
                       placeholder: (_, __) =>
                           const Center(child: CircularProgressIndicator()),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:provider/provider.dart';
 
+import 'app.dart';
 import '../core/error_text.dart';
 import '../core/filter_config.dart';
 import '../state/app_state.dart';
@@ -62,7 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
           else
             IconButton(
               icon: const Icon(Icons.bookmark_border),
-              onPressed: () => state.loadBookmarks(),
+              onPressed: () => tabSwitchNotifier.value = 4,
               tooltip: '我的收藏',
             ),
           IconButton(

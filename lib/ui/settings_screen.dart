@@ -216,6 +216,32 @@ class _ClashSection extends StatelessWidget {
   final AppState state;
   final ClashManager clash;
 
+  Future<void> _switchNode(BuildContext context, String name) async {
+    final previous = clash.selectedNodeName;
+    final wasRunning = clash.coreRunning;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('正在切换节点…')),
+    );
+    bool ok = false;
+    try {
+      ok = await clash.switchToNode(name);
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok && previous != null) {
+      await clash.switchToNode(previous);
+      if (!wasRunning && clash.coreRunning) await clash.stopCore();
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok
+            ? '已切换到 $name'
+            : '切换节点失败：${clash.error ?? "未知原因"}，已回滚'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -314,7 +340,7 @@ class _ClashSection extends StatelessWidget {
                   onChanged: clash.measuring
                       ? null
                       : (name) {
-                          if (name != null) clash.selectNode(name);
+                          if (name != null) _switchNode(context, name);
                         },
                 ),
               ),
@@ -670,7 +696,9 @@ String _maskSubscriptionUrl(String url) {
 
 void _showClashUrlDialog(BuildContext context, ClashManager clash) {
   final c = TextEditingController(text: clash.subscriptionUrl);
-  showDialog(
+  void close() => Navigator.pop(context);
+
+  showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Clash 订阅地址'),
@@ -682,25 +710,26 @@ void _showClashUrlDialog(BuildContext context, ClashManager clash) {
         ),
       ),
       actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+        TextButton(onPressed: close, child: const Text('取消')),
         TextButton(
           onPressed: () async {
             await clash.setSubscriptionUrl(c.text);
             await clash.refresh();
-            if (ctx.mounted) Navigator.pop(ctx);
+            close();
           },
           child: const Text('保存并拉取'),
         ),
       ],
     ),
-  );
+  ).whenComplete(c.dispose);
 }
 
 void _showProxyDialog(BuildContext context, AppState state) {
   final host = TextEditingController(text: state.proxyHost);
   final port = TextEditingController(text: '${state.proxyPort}');
-  showDialog(
+  void close() => Navigator.pop(context);
+
+  showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('代理设置'),
@@ -722,21 +751,23 @@ void _showProxyDialog(BuildContext context, AppState state) {
         ],
       ),
       actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+        TextButton(onPressed: close, child: const Text('取消')),
         TextButton(
           onPressed: () {
             state.setProxy(
               host: host.text.trim(),
               port: int.tryParse(port.text) ?? 10809,
             );
-            Navigator.pop(ctx);
+            close();
           },
           child: const Text('保存'),
         ),
       ],
     ),
-  );
+  ).whenComplete(() {
+    host.dispose();
+    port.dispose();
+  });
 }
 
 class _TrafficCard extends StatefulWidget {

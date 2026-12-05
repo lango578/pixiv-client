@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -10,6 +12,7 @@ import 'core/download_manager.dart';
 import 'core/filter_config.dart';
 import 'core/history_store.dart';
 import 'core/speed_monitor.dart';
+import 'core/speed_notify.dart';
 import 'state/app_state.dart';
 import 'ui/app.dart';
 
@@ -41,39 +44,13 @@ void main() async {
   await client.init();
   final downloads = DownloadManager(client);
   final clash = ClashManager(prefs);
-  await clash.init();
 
-  // 网络连续失败时自动切到最快节点（client 内部 60 秒节流）
+  // 网络连续失败时自动切到最快节点（client 内部 60 秒节流）。
+  // clash 实例已经构造好，设置回调本身很轻，留在首帧前。
   client.onSlowNetwork = () async {
     final ok = await clash.autoSwitchOnSlow();
     debugPrint(ok ? '网络变慢，已自动切换节点' : '网络变慢，自动切换节点失败');
   };
-
-  if (clash.hasUsableProfile) {
-    try {
-      final started = await clash.startCore();
-      if (started) {
-        // 内核 mixed-port 默认即 127.0.0.1:7890，这里跟随订阅解析出的实际端口。
-        await client.useClashMixedPort(
-          host: '127.0.0.1',
-          port: clash.proxyPort,
-        );
-        await prefs.setBool(PrefKeys.accelerateEnabled, true);
-        await prefs.setString(PrefKeys.accelerateMode, 'proxy');
-      } else {
-        await _useDirectSilently(client, prefs,
-            '内置内核启动失败，本次启动直连：${clash.error ?? "未知原因"}');
-      }
-    } catch (e) {
-      await _useDirectSilently(client, prefs, '内置内核启动异常，本次启动直连：$e');
-    }
-  } else {
-    await _useDirectSilently(
-      client,
-      prefs,
-      '没有可用订阅，本次启动直连：${clash.error ?? "未知原因"}',
-    );
-  }
 
   runApp(
     MultiProvider(
@@ -93,11 +70,60 @@ void main() async {
     ),
   );
 
-  // 首帧之后再拉起前台服务，避免启动阶段阻塞 UI。
-  if (prefs.getBool(PrefKeys.notifySpeed) ?? false) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      SpeedMonitor.instance.start();
-    });
+  // 首帧之后再拉起前台服务与内置内核，避免订阅拉取 / 内核解压阻塞首帧。
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (prefs.getBool(PrefKeys.notifySpeed) ?? false) {
+      unawaited(_restoreSpeedNotify());
+    }
+    unawaited(_bootstrapClash(client, clash, prefs));
+  });
+}
+
+Future<void> _restoreSpeedNotify() async {
+  try {
+    final started = await SpeedNotify.instance.start();
+    if (!started) {
+      debugPrint('通知栏网速前台服务恢复失败');
+      return;
+    }
+    await SpeedMonitor.instance.start();
+  } catch (e) {
+    debugPrint('通知栏网速前台服务恢复异常：$e');
+  }
+}
+
+/// 首帧后异步启动内置内核：拉订阅 + 解压 60MB 内核 + 设置代理。
+/// 失败时静默降级为直连，保证 App 始终可用。
+Future<void> _bootstrapClash(
+  PixivClient client,
+  ClashManager clash,
+  SharedPreferences prefs,
+) async {
+  try {
+    await clash.init();
+    if (clash.hasUsableProfile) {
+      final started = await clash.startCore();
+      if (started) {
+        // 内核 mixed-port 默认即 127.0.0.1:7890，这里跟随订阅解析出的实际端口。
+        await client.useClashMixedPort(
+          host: '127.0.0.1',
+          port: clash.proxyPort,
+        );
+        await prefs.setBool(PrefKeys.accelerateEnabled, true);
+        await prefs.setString(PrefKeys.accelerateMode, 'proxy');
+      } else {
+        await _useDirectSilently(client, prefs,
+            '内置内核启动失败，本次启动直连：${clash.error ?? "未知原因"}');
+      }
+    } else {
+      await _useDirectSilently(
+        client,
+        prefs,
+        '没有可用订阅，本次启动直连：${clash.error ?? "未知原因"}',
+      );
+    }
+  } catch (e) {
+    await _useDirectSilently(client, prefs, '启动内置内核异常，本次启动直连：$e');
   }
 }
 
