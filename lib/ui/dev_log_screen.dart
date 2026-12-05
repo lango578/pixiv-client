@@ -47,7 +47,7 @@ class _DevLogScreenState extends State<DevLogScreen> {
     }
   }
 
-  static const String _version = 'Pixiv Client 1.0.3 (4)';
+  static const String _version = 'Pixiv Client 1.0.4 (5)';
 
   @override
   Widget build(BuildContext context) {

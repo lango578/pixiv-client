@@ -234,13 +234,25 @@ class PixivClient {
   }
 
   Future<AuthTokens> _saveTokens(Map<String, dynamic> j) async {
+    // 登录失败时服务端返回错误体（含 error/message，没有 access_token）。
+    // 直接 `as String` 会把 null 强转崩溃（type 'Null' is not a subtype of type 'String'）。
+    // 这里先校验，抛带服务端信息的明确异常，由上层显示友好错误而不是崩溃。
+    final rawAccess = j['access_token'];
+    if (rawAccess is! String || rawAccess.isEmpty) {
+      final err = j['error'] ?? j['message'] ?? j['error_description'];
+      final detail = (err is String && err.isNotEmpty) ? err : '未知错误';
+      throw FormatException('登录失败：$detail');
+    }
+    final rawRefresh = j['refresh_token'];
     final expires = DateTime.now().add(
         Duration(seconds: (j['expires_in'] as num?)?.toInt() ?? 3600));
     final t = AuthTokens(
-      accessToken: j['access_token'] as String,
-      refreshToken: (j['refresh_token'] ?? _tokens?.refreshToken ?? '') as String,
+      accessToken: rawAccess,
+      refreshToken: (rawRefresh is String && rawRefresh.isNotEmpty)
+          ? rawRefresh
+          : (_tokens?.refreshToken ?? ''),
       expiresAt: expires,
-      userId: j['user']?['id'] as int?,
+      userId: (j['user']?['id'] is int) ? j['user']['id'] as int : null,
     );
     _tokens = t;
     _prefs ??= await SharedPreferences.getInstance();

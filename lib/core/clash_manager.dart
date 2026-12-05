@@ -95,6 +95,9 @@ class ClashManager extends ChangeNotifier {
   String mixedPort = ClashConfig.defaultMixedPort;
   String? _rawProfile;
 
+  /// 切节点会 stop/start 内核，必须串行；这是队列尾部，异常被吞掉以保证后续操作仍可入队。
+  Future<void> _coreOperationTail = Future<void>.value();
+
   /// 订阅响应头 Subscription-Userinfo 解析出的流量信息（字节 + 到期 unix 秒）。
   /// 离线时从 SharedPreferences 恢复上次成功拉取的结果。
   int? subscriptionTotal;
@@ -514,16 +517,26 @@ class ClashManager extends ChangeNotifier {
     return samples == 0 ? _failedLatencyMs : (total / samples).round();
   }
 
-  /// 切到指定节点：重启内核使新节点生效。
-  Future<bool> switchToNode(String nodeName) async {
-    if (nodeName == selectedNodeName && coreRunning) return true;
-    await stopCore();
-    await selectNode(nodeName);
-    final ok = await startCore();
-    return ok;
+  /// 串行队列：切节点会 stop/start 内核，若并发执行会把内核停在最后一次 stop 后。
+  Future<T> _enqueueCoreOperation<T>(Future<T> Function() operation) {
+    final result = _coreOperationTail.then((_) => operation());
+    _coreOperationTail = result.then(
+      (_) => null,
+      onError: (Object _) => null,
+    );
+    return result;
   }
 
-  /// 网络变慢时自动切到测得最快且可用的节点。
+  /// 切到指定节点：重启内核使新节点生效。
+  /// 用队列串行化，避免多处回调并发切换时 stop/start 交错把内核停掉。
+  Future<bool> switchToNode(String nodeName) =>
+      _enqueueCoreOperation(() async {
+        if (nodeName == selectedNodeName && coreRunning) return true;
+        await stopCore();
+        await selectNode(nodeName);
+        return startCore();
+      });
+
   Future<bool> autoSwitchOnSlow() async {
     if (nodes.isEmpty) return false;
     if (latencies.isEmpty) await measureLatency();

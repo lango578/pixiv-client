@@ -55,6 +55,9 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
   int _probeAttempt = 0;
   bool _usingFallbackPort = false;
 
+  // 页面正在退出时，所有仍在 await 的异步链都要在这里终止。
+  bool _disposed = false;
+
   static const int _maxCoreProbeAttempts = 12;
   static const Duration _probeInterval = Duration(seconds: 1);
   static const Duration _probeConnectTimeout = Duration(seconds: 2);
@@ -63,7 +66,7 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
 
   // Pixiv 回调可能落在 accounts.pixiv.net/post-redirect?code=...，
   // 也可能落在 pixiv://account/login?code=... 或 URL fragment。
-  static final RegExp _codePattern = RegExp(r'(?:[?&#]|^)code=([^&#\s]+)');
+  static final RegExp _codePattern = RegExp(r'(?:[?&#]|^)code=([^&#\\s]+)');
 
   @override
   void initState() {
@@ -84,30 +87,29 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
   /// 轮询探测 ClashManager 当前 mixed-port，确认内核已真正监听后再允许加载 WebView。
   /// 每秒一次、单次连接 2 秒超时，最多等 12 秒；超时只显示错误，不加载页面。
   Future<void> _ensureCoreReady() async {
+    if (!_isActive) return;
     _cacheClashManager();
     _probeTimer?.cancel();
     _probeAttempt = 0;
-    if (mounted) {
+    setState(() {
       _usingFallbackPort = _clashManager == null;
-      setState(() {
-        _coreChecking = true;
-        _coreReady = false;
-        _error = null;
-        if (_usingFallbackPort) {
-          _notice = '未读到 Clash 内核配置，暂用默认端口 127.0.0.1:7890 探测；'
-              '若内核端口不同，请回首页等加速启动后重试';
-        }
-      });
-    }
+      _coreChecking = true;
+      _coreReady = false;
+      _error = null;
+      if (_usingFallbackPort) {
+        _notice = '未读到 Clash 内核配置，暂用默认端口 127.0.0.1:7890 探测；'
+            '若内核端口不同，请回首页等加速启动后重试';
+      }
+    });
     await _probeCoreOnce();
   }
 
   Future<void> _probeCoreOnce() async {
-    if (!mounted) return;
+    if (!_isActive) return;
     if (_coreReady) return;
     if (_probeAttempt >= _maxCoreProbeAttempts) {
       _probeTimer?.cancel();
-      if (mounted) {
+      if (_isActive) {
         setState(() {
           _coreChecking = false;
           _coreReady = false;
@@ -117,17 +119,18 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
     }
 
     _probeAttempt++;
+    Socket? socket;
     try {
       final proxy = _resolveProxy();
-      final socket = await Socket.connect(
+      socket = await Socket.connect(
         InternetAddress.loopbackIPv4,
         proxy.port,
         timeout: _probeConnectTimeout,
       );
-      _probeSocket = socket;
-      socket.destroy();
-      _probeSocket = null;
-      if (!mounted) return;
+      if (!_isActive) {
+        socket.destroy();
+        return;
+      }
       _probeTimer?.cancel();
       setState(() {
         _coreReady = true;
@@ -137,9 +140,15 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
       return;
     } catch (_) {
       // 端口尚未监听或连接失败，继续下一轮探测。
+    } finally {
+      // 异步探测期间页面可能被 pop：先销毁 socket，避免资源泄漏。
+      if (socket != null && (!_isActive || _coreReady)) {
+        socket.destroy();
+      }
+      _probeSocket = null;
     }
 
-    if (!mounted) return;
+    if (!_isActive) return;
     _probeTimer?.cancel();
     _probeTimer = Timer(_probeInterval, _probeCoreOnce);
   }
@@ -178,7 +187,7 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
 
   /// 保存 Provider 里的 ClashManager 引用，避免在 WebView 异步回调里访问 BuildContext。
   void _cacheClashManager() {
-    if (_clashManager != null) return;
+    if (_clashManager != null || !_isActive) return;
     try {
       _clashManager = context.read<ClashManager>();
     } catch (_) {
@@ -197,6 +206,8 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
     final port = hasUsableConfig ? manager.proxyPort : 7890;
     return (host: host, port: port, proxyRule: '$host:$port');
   }
+
+  bool get _isActive => mounted && !_disposed;
 
   /// 判断是否为网络类加载错误：命中原生 error code 或 message 关键字。
   static bool _isNetworkLoadError(int code, String message) {
@@ -227,18 +238,20 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
   /// 内核切节点会重启 mixed-port，等待端口恢复后再 reload。
   Future<void> _waitForCorePort() async {
     final proxy = _resolveProxy();
-    for (var i = 0; i < 20; i++) {
-      if (!mounted) return;
+    for (var i = 0; i < 20 && _isActive; i++) {
+      Socket? socket;
       try {
-        final socket = await Socket.connect(
+        socket = await Socket.connect(
           InternetAddress.loopbackIPv4,
           proxy.port,
           timeout: const Duration(milliseconds: 500),
         );
-        socket.destroy();
         return;
       } catch (_) {
+        if (!_isActive) return;
         await Future<void>.delayed(const Duration(milliseconds: 250));
+      } finally {
+        socket?.destroy();
       }
     }
   }
@@ -250,6 +263,7 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
     if (manager.nodes.isEmpty) return <String>[];
 
     await manager.measureLatency();
+    if (!_isActive) return <String>[];
     final names = manager.nodes
         .map((node) => node.name)
         .where((name) =>
@@ -265,15 +279,16 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
   /// switchToNode 失败就继续试下一个索引；全部失败时返回 null，由调用方 reload。
   Future<String?> _switchToNextRotatingNode(ClashManager manager) async {
     final candidates = await _ensureSortedNodeNames(manager);
-    if (candidates.isEmpty) return null;
+    if (!_isActive || candidates.isEmpty) return null;
 
-    for (var offset = 0; offset < candidates.length; offset++) {
+    for (var offset = 0; offset < candidates.length && _isActive; offset++) {
       final index = (_nodeRotateIndex + offset) % candidates.length;
       final name = candidates[index];
       // 当前节点就是它本身（或已切换到它），直接跳到下一个候选。
       if (name == manager.selectedNodeName) continue;
       try {
         if (await manager.switchToNode(name)) {
+          if (!_isActive) return null;
           _nodeRotateIndex = index + 1;
           return name;
         }
@@ -286,15 +301,13 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
 
   /// 网络错误时轮换到下一个节点并重试当前页（不再固定选最快节点）。
   Future<void> _retryWithRotatingNode() async {
-    if (_handlingLoadError || _switchingNode || !mounted) return;
+    if (!_isActive || _handlingLoadError || _switchingNode) return;
     _handlingLoadError = true;
     _switchingNode = true;
-    if (mounted) {
-      setState(() {
-        _error = null;
-        _notice = '网络不稳定，正在自动切换节点重试（${_networkRetryCount + 1}/4）…';
-      });
-    }
+    setState(() {
+      _error = null;
+      _notice = '网络不稳定，正在自动切换节点重试（${_networkRetryCount + 1}/4）…';
+    });
     try {
       _cacheClashManager();
       final manager = _clashManager;
@@ -305,14 +318,19 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
           // 测速/切节点失败仍尝试 reload：可能节点已经恢复正常。
         }
       }
+      if (!_isActive) return;
       await _waitForCorePort();
+      if (!_isActive) return;
       await Future<void>.delayed(const Duration(seconds: 1));
-      if (!mounted) return;
+      if (!_isActive) return;
       setState(() {
         _networkRetryCount++;
         _notice = '网络不稳定，已自动切换节点重试（$_networkRetryCount/4）';
       });
-      _webController?.reload();
+      final controller = _webController;
+      if (controller != null) {
+        unawaited(controller.reload());
+      }
     } finally {
       _switchingNode = false;
       _handlingLoadError = false;
@@ -320,27 +338,33 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
   }
 
   Future<void> _handleCode(String code) async {
-    if (_handlingCode) return;
+    if (!_isActive || _handlingCode) return;
     _handlingCode = true;
     // 先取依赖，避免 await 之后再访问 BuildContext。
     final client = context.read<PixivClient>();
     final appState = context.read<AppState>();
-    if (mounted) setState(() => _busy = true);
+    final navigator = Navigator.of(context);
+    setState(() => _busy = true);
     try {
       await client.loginWithCode(code, _verifier);
+      if (!_isActive) return;
       // 双保险：client.onAuthChanged 已通知，这里再显式刷一次确保首页重建。
       appState.refresh();
       // 成功路径保持 _handlingCode=true：页面即将 pop，避免 onLoadStart 二次触发。
-      if (mounted && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop(true);
+      if (_isActive && navigator.canPop()) {
+        navigator.pop(true);
       }
     } catch (e) {
       debugPrint('原始错误: $e');
       LogCenter.instance.add('ERROR', e);
       _handlingCode = false; // 允许失败后重新登录。
-      if (mounted) setState(() => _error = '登录失败：${friendlyError(e)}');
+      if (_isActive) {
+        setState(() => _error = '登录失败：${friendlyError(e)}');
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (_isActive) {
+        setState(() => _busy = false);
+      }
     }
   }
 
@@ -352,10 +376,12 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
 
   @override
   void dispose() {
+    _disposed = true;
     _probeTimer?.cancel();
     _probeTimer = null;
     _probeSocket?.destroy();
     _probeSocket = null;
+    _webController = null;
     try {
       ProxyController.instance().clearProxyOverride().catchError((_) {
         // 平台/低版本不支持时静默跳过。
@@ -413,6 +439,7 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                       onPressed: _switchingNode
                           ? null
                           : () {
+                              if (!_isActive) return;
                               setState(() {
                                 _error = null;
                                 _notice = null;
@@ -472,6 +499,7 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                                 javaScriptEnabled: true,
                               ),
                               onWebViewCreated: (controller) async {
+                                if (!_isActive) return;
                                 _webController = controller;
                                 // 关键：先设代理，再加载登录页。否则首屏走直连（国内打不开）→ 灰屏。
                                 final proxy = _resolveProxy();
@@ -486,14 +514,20 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                                 } catch (_) {
                                   // Android 之外的平台或低版本 WebView 不支持时静默跳过。
                                 }
+                                if (!_isActive ||
+                                    !identical(_webController, controller)) {
+                                  return;
+                                }
                                 // 代理设置完成后才加载，确保登录页走内核。
-                                controller.loadUrl(urlRequest: URLRequest(url: WebUri(_loginUrl)));
+                                unawaited(controller.loadUrl(
+                                  urlRequest: URLRequest(url: WebUri(_loginUrl)),
+                                ));
                               },
                               onLoadError: (controller, url, code, message) {
-                                if (!mounted || _handlingLoadError) return;
+                                if (!_isActive || _handlingLoadError) return;
                                 if (_isNetworkLoadError(code, message) &&
                                     _networkRetryCount < 4) {
-                                  _retryWithRotatingNode();
+                                  unawaited(_retryWithRotatingNode());
                                   return;
                                 }
                                 setState(() {
@@ -502,11 +536,14 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                                 });
                               },
                               onLoadHttpError: (controller, url, statusCode, description) {
-                                if (mounted && statusCode >= 400) {
+                                if (_isActive && statusCode >= 400) {
                                   setState(() => _error = '登录页返回 $statusCode，请稍后重试。');
                                 }
                               },
                               shouldOverrideUrlLoading: (controller, navigationAction) async {
+                                if (!_isActive) {
+                                  return NavigationActionPolicy.CANCEL;
+                                }
                                 final code = _extractCode(
                                   navigationAction.request.url?.toString(),
                                 );
@@ -517,11 +554,14 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                                 return NavigationActionPolicy.ALLOW;
                               },
                               onLoadStart: (controller, url) {
+                                if (!_isActive) return;
                                 final code = _extractCode(url?.toString());
-                                if (code != null) handler(code);
+                                if (code != null) {
+                                  unawaited(handler(code));
+                                }
                               },
                               onProgressChanged: (controller, progress) {
-                                if (!_busy && mounted) {
+                                if (!_busy && _isActive) {
                                   setState(() => _progress = progress);
                                 }
                               },
