@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../core/client.dart';
 import '../core/error_text.dart';
+import '../core/log_center.dart';
 import '../state/app_state.dart';
 import '../models/illust.dart';
 import 'illust_detail_screen.dart';
@@ -91,6 +92,7 @@ class _FollowingScreenState extends State<FollowingScreen> {
       });
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (mounted) setState(() => _error = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loading = false);

@@ -11,6 +11,7 @@ import 'core/constants.dart';
 import 'core/download_manager.dart';
 import 'core/filter_config.dart';
 import 'core/history_store.dart';
+import 'core/log_center.dart';
 import 'core/speed_monitor.dart';
 import 'core/speed_notify.dart';
 import 'state/app_state.dart';
@@ -18,6 +19,7 @@ import 'ui/app.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LogCenter.instance.init();
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
@@ -49,7 +51,9 @@ void main() async {
   // clash 实例已经构造好，设置回调本身很轻，留在首帧前。
   client.onSlowNetwork = () async {
     final ok = await clash.autoSwitchOnSlow();
-    debugPrint(ok ? '网络变慢，已自动切换节点' : '网络变慢，自动切换节点失败');
+    final message = ok ? '网络变慢，已自动切换节点' : '网络变慢，自动切换节点失败';
+    debugPrint(message);
+    LogCenter.instance.add('APP', message);
   };
 
   runApp(
@@ -84,11 +88,13 @@ Future<void> _restoreSpeedNotify() async {
     final started = await SpeedNotify.instance.start();
     if (!started) {
       debugPrint('通知栏网速前台服务恢复失败');
+      LogCenter.instance.add('APP', '通知栏网速前台服务恢复失败');
       return;
     }
     await SpeedMonitor.instance.start();
   } catch (e) {
     debugPrint('通知栏网速前台服务恢复异常：$e');
+    LogCenter.instance.add('ERROR', e);
   }
 }
 
@@ -138,4 +144,5 @@ Future<void> _useDirectSilently(
   await prefs.setBool(PrefKeys.accelerateEnabled, true);
   await prefs.setString(PrefKeys.accelerateMode, 'off');
   debugPrint(reason);
+  LogCenter.instance.add('APP', reason);
 }

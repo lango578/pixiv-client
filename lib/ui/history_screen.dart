@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../core/client.dart';
 import '../core/error_text.dart';
 import '../core/history_store.dart';
+import '../core/log_center.dart';
 import 'illust_detail_screen.dart';
 import 'theme.dart';
 
@@ -62,6 +63,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           builder: (_) => IllustDetailScreen(illust: illust)));
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('打开详情失败：${friendlyError(e)}')),

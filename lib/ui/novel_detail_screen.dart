@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../core/client.dart';
 import '../core/error_text.dart';
+import '../core/log_center.dart';
 import '../models/novel.dart';
 import 'theme.dart';
 
@@ -43,6 +44,7 @@ class _NovelDetailScreenState extends State<NovelDetailScreen> {
       _preview.value = text;
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (mounted) setState(() => _textError = friendlyError(e));
     }
   }
@@ -73,6 +75,7 @@ class _NovelDetailScreenState extends State<NovelDetailScreen> {
       }
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('下载失败：${friendlyError(e)}')),

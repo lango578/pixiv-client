@@ -9,6 +9,7 @@ import '../core/clash_manager.dart';
 import '../core/client.dart';
 import '../core/error_text.dart';
 import '../core/constants.dart';
+import '../core/log_center.dart';
 import '../state/app_state.dart';
 import 'theme.dart';
 
@@ -335,6 +336,7 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
       }
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       _handlingCode = false; // 允许失败后重新登录。
       if (mounted) setState(() => _error = '登录失败：${friendlyError(e)}');
     } finally {

@@ -8,6 +8,7 @@ import '../core/client.dart';
 import '../core/download_manager.dart';
 import '../core/error_text.dart';
 import '../core/history_store.dart';
+import '../core/log_center.dart';
 import '../models/illust.dart';
 import '../models/user.dart';
 import '../state/app_state.dart';
@@ -42,6 +43,7 @@ class _IllustDetailScreenState extends State<IllustDetailScreen> {
       await context.read<PixivClient>().follow(_user.id, add: add);
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (!mounted) return;
       setState(() => _user = _user.copyWith(isFollowed: !add));
       ScaffoldMessenger.of(context).showSnackBar(

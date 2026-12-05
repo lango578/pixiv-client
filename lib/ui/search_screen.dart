@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../core/client.dart';
 import '../core/error_text.dart';
+import '../core/log_center.dart';
 import '../models/novel.dart';
 import '../models/user.dart';
 import '../state/app_state.dart';
@@ -103,6 +104,7 @@ class _SearchScreenState extends State<SearchScreen>
       if (mounted) setState(() => _novels = list);
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (mounted) setState(() => _novelError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _novelLoading = false);
@@ -121,6 +123,7 @@ class _SearchScreenState extends State<SearchScreen>
       if (mounted) setState(() => _users = list);
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (mounted) setState(() => _userError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _userLoading = false);
@@ -525,6 +528,7 @@ class _SearchScreenState extends State<SearchScreen>
       await context.read<PixivClient>().follow(preview.user.id, add: add);
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (!mounted) return;
       setState(() {
         _users[index] =

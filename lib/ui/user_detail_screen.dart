@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../core/client.dart';
 import '../core/error_text.dart';
+import '../core/log_center.dart';
 import '../models/illust.dart';
 import '../models/novel.dart';
 import '../models/user.dart';
@@ -68,6 +69,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       if (mounted) setState(() => _user = detail);
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (mounted) setState(() => _userError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loadingUser = false);
@@ -85,6 +87,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       if (mounted) setState(() => _illusts = list);
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (mounted) setState(() => _illustError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loadingIllusts = false);
@@ -102,6 +105,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       if (mounted) setState(() => _novels = list);
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (mounted) setState(() => _novelError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loadingNovels = false);
@@ -115,6 +119,7 @@ class _UserDetailScreenState extends State<UserDetailScreen>
       await context.read<PixivClient>().follow(_user.id, add: add);
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (!mounted) return;
       setState(() => _user = _user.copyWith(isFollowed: !add));
       ScaffoldMessenger.of(context).showSnackBar(

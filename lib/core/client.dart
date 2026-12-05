@@ -13,6 +13,7 @@ import '../models/illust.dart';
 import '../models/novel.dart';
 import '../models/user.dart';
 import 'constants.dart';
+import 'log_center.dart';
 
 class AuthTokens {
   final String accessToken;
@@ -201,6 +202,7 @@ class PixivClient {
       if (t == null && reason != null) {
         // 明确提示上层：续期失败，需要重新登录（不再静默掉登录）。
         debugPrint('token 续期失败：$reason，请重新登录');
+        LogCenter.instance.add('ERROR', 'token 续期失败：$reason');
         try { onRefreshFailed?.call(reason); } catch (_) {}
       }
       return t;
@@ -212,6 +214,7 @@ class PixivClient {
   void _recordRefreshFailure(String reason) {
     _lastRefreshError = reason;
     debugPrint('refresh token 失败: $reason');
+    LogCenter.instance.add('ERROR', 'refresh token 失败: $reason');
   }
 
   Future<AuthTokens?> _doRefresh() async {

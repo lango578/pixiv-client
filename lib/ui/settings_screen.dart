@@ -13,6 +13,7 @@ import '../core/speed_monitor.dart';
 import '../core/speed_notify.dart';
 import '../core/traffic_bridge.dart';
 import '../state/app_state.dart';
+import 'dev_log_screen.dart';
 import 'history_screen.dart';
 import 'login_screen.dart';
 import 'theme.dart';
@@ -106,6 +107,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: '通知',
             subtitle: '通知栏实时网速',
             pageBuilder: (_) => const _NotificationSection(),
+          ),
+          Card(
+            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: ListTile(
+              leading: const Icon(Icons.bug_report, color: AppTheme.primary),
+              title: const Text('开发者日志'),
+              subtitle: const Text('App 日志 · 内核日志 · 一键复制'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const DevLogScreen(),
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: 24),
           Center(

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../core/client.dart';
 import '../core/error_text.dart';
+import '../core/log_center.dart';
 import '../models/novel.dart';
 import 'novel_detail_screen.dart';
 
@@ -60,6 +61,7 @@ class _NovelScreenState extends State<NovelScreen>
       if (mounted) setState(() => _feed = list);
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (mounted) setState(() => _feedError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loadingFeed = false);
@@ -79,6 +81,7 @@ class _NovelScreenState extends State<NovelScreen>
       if (mounted) setState(() => _results = list);
     } catch (e) {
       debugPrint('原始错误: $e');
+      LogCenter.instance.add('ERROR', e);
       if (mounted) setState(() => _searchError = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loadingSearch = false);
