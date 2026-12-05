@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../core/clash_manager.dart';
 import '../core/constants.dart';
+import '../core/filter_config.dart';
 import '../core/traffic_bridge.dart';
 import '../state/app_state.dart';
 import 'history_screen.dart';
@@ -291,6 +292,99 @@ class SettingsScreen extends StatelessWidget {
                 if (v != null) state.downloads.concurrency = v;
               },
             ),
+          ),
+
+          // ---- 内容过滤 ----
+          _Section(title: '内容过滤'),
+          ValueListenableBuilder<int>(
+            valueListenable: FilterConfig.instance.revision,
+            builder: (context, _, __) {
+              final filter = FilterConfig.instance;
+              Future<void> changed(Future<void> Function(bool) setter, bool v) async {
+                // setter 内部会 bump revision：首页监听到后自动 reload（无需重启）。
+                await setter(v);
+                // 其余列表不在首页监听范围内，这里一并刷新。
+                if (state.ranking.isNotEmpty) {
+                  await state.loadRanking(refresh: true);
+                }
+                if (state.bookmarks.isNotEmpty) {
+                  await state.loadBookmarks();
+                }
+                if (state.searchKeyword.isNotEmpty) {
+                  await state.search(state.searchKeyword);
+                }
+              }
+
+              return Column(
+                children: [
+                  SwitchListTile(
+                    secondary: const Icon(Icons.filter_alt_outlined,
+                        color: AppTheme.primary),
+                    title: const Text('启用内容过滤'),
+                    subtitle: const Text('总开关；关闭后所有列表都不做屏蔽'),
+                    value: filter.enabled,
+                    onChanged: (v) => changed(filter.setEnabled, v),
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.label_off_outlined,
+                        color: AppTheme.primary),
+                    title: const Text('屏蔽广告标签'),
+                    subtitle: const Text('标签含「广告 / PR / 推广 / 赞助」等词的作品'),
+                    value: filter.tags,
+                    onChanged: filter.enabled
+                        ? (v) => changed(filter.setTags, v)
+                        : null,
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.text_fields_outlined,
+                        color: AppTheme.primary),
+                    title: const Text('屏蔽广告标题'),
+                    subtitle: const Text('标题以「广告 / 広告 / PR / タイアップ」等开头或含推广词'),
+                    value: filter.title,
+                    onChanged: filter.enabled
+                        ? (v) => changed(filter.setTitle, v)
+                        : null,
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.verified_user_outlined,
+                        color: AppTheme.primary),
+                    title: const Text('屏蔽官方推广账号'),
+                    subtitle: const Text('Pixiv 官方账号（pixiv_official）发布的推广内容'),
+                    value: filter.official,
+                    onChanged: filter.enabled
+                        ? (v) => changed(filter.setOfficial, v)
+                        : null,
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.no_adult_content_outlined,
+                        color: AppTheme.primary),
+                    title: const Text('屏蔽低质暴露向'),
+                    subtitle: const Text('总收藏低于 50 且标签含 R18 / NSFW / 露出 / 水着等暴露词'),
+                    value: filter.lowQuality,
+                    onChanged: filter.enabled
+                        ? (v) => changed(filter.setLowQuality, v)
+                        : null,
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.auto_stories_outlined,
+                        color: AppTheme.primary),
+                    title: const Text('屏蔽伪装成漫画的广告'),
+                    subtitle: const Text('超过 3 页且简介含二维码 / 加群 / 下载链接，或标签/标题带推广词'),
+                    value: filter.fakeComic,
+                    onChanged: filter.enabled
+                        ? (v) => changed(filter.setFakeComic, v)
+                        : null,
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    child: Text(
+                      '改动立即生效（自动重新加载列表），并保存到本机。',
+                      style: TextStyle(fontSize: 11, color: AppTheme.subtext),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
 
           const SizedBox(height: 24),

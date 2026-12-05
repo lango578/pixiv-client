@@ -56,6 +56,14 @@ class PrefKeys {
   static const proxyHost = 'vpn.proxy_host';
   static const proxyPort = 'vpn.proxy_port';
   static const downloadDir = 'download.dir';
+
+  // 内容过滤
+  static const filterEnabled = 'filter.enabled';
+  static const filterTags = 'filter.tags';
+  static const filterTitle = 'filter.title';
+  static const filterOfficial = 'filter.official';
+  static const filterLowQuality = 'filter.low_quality';
+  static const filterFakeComic = 'filter.fake_comic';
 }
 
 enum AccelerateMode { off, auto, proxy, vpn }

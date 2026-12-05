@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:provider/provider.dart';
 
+import '../core/filter_config.dart';
 import '../state/app_state.dart';
 import 'widgets/illust_card.dart';
 import 'illust_detail_screen.dart';
@@ -17,6 +18,8 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final _scroll = ScrollController();
+  final ValueNotifier<int> _filterRevision =
+      FilterConfig.instance.revision;
 
   @override
   void initState() {
@@ -26,10 +29,17 @@ class _HomeScreenState extends State<HomeScreen> {
         context.read<AppState>().loadMoreFeed();
       }
     });
+    // 设置页改过滤条件后自动重载推荐流，无需重启 App。
+    _filterRevision.addListener(_onFilterChanged);
+  }
+
+  void _onFilterChanged() {
+    context.read<AppState>().loadFeed(refresh: true);
   }
 
   @override
   void dispose() {
+    _filterRevision.removeListener(_onFilterChanged);
     _scroll.dispose();
     super.dispose();
   }

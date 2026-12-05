@@ -7,6 +7,7 @@ import 'core/client.dart';
 import 'core/clash_manager.dart';
 import 'core/constants.dart';
 import 'core/download_manager.dart';
+import 'core/filter_config.dart';
 import 'core/history_store.dart';
 import 'state/app_state.dart';
 import 'ui/app.dart';
@@ -17,19 +18,18 @@ void main() async {
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
-  // Android 15/16/17 edge-to-edge：透明状态栏/导航栏，深色图标配浅色 UI。
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.dark,
-    systemNavigationBarColor: Colors.transparent,
-    systemNavigationBarIconBrightness: Brightness.dark,
-    systemNavigationBarContrastEnforced: false,
   ));
 
   final prefs = await SharedPreferences.getInstance();
 
   // 加载本机浏览记录缓存（只含元数据）。
   await HistoryStore.instance.init(prefs: prefs);
+
+  // 加载内容过滤配置（供数据层 listFromJson 使用）。
+  await FilterConfig.instance.init(prefs: prefs);
 
   // 加速开关默认打开；是否真正走代理取决于内置内核能否启动。
   if (prefs.getBool(PrefKeys.accelerateEnabled) == null) {

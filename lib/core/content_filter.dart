@@ -1,18 +1,11 @@
+import 'filter_config.dart';
 import '../models/illust.dart';
 
 // ---------------------------------------------------------------------------
 // 广告 / 推广内容过滤（数据层）
 //
 // 目标：在 API 响应解析成 Illust 列表时就把推广作品剔除，UI 无需任何改动。
-// 判定规则（满足任意一条即视为推广）：
-//   a) tags 命中广告词 —— 整词精确匹配（小写后比较）。'pr' 这类短词只认独立 tag，
-//      不做子串匹配，避免误伤普通作品。
-//   b) title 命中广告词 —— 英文按词边界（大小写不敏感）；中文/日文按「明确前缀」
-//      判定，如「【广告】新作」「PR: xxx」「広告 - xxx」，不做无脑 contains，
-//      从而放过「广告牌少女」这类正常创作标题。
-//   c) 发布者是 Pixiv 官方账号 —— 仅按 account 归一化后精确匹配。listFromJson
-//      无法区分"推荐流"和"用户主动搜索/收藏"，所以这条刻意保守：不用宽泛的
-//      user.name 包含匹配（'公式' 会误伤画师昵称），只认官方账号本身。
+// 具体启用哪几类规则由 FilterConfig（设置页）决定；总开关关闭时一律不过滤。
 // ---------------------------------------------------------------------------
 
 /// tags 中的广告词：整词精确匹配（已统一小写）。
@@ -33,6 +26,19 @@ const Set<String> _tagAdWords = <String>{
   'sponsor',
 };
 
+/// 低质量/暴露向标签词：需同时满足总收藏数阈值才会过滤。
+const Set<String> _exposureTags = <String>{
+  'r18',
+  'r-18',
+  'nsfw',
+  '露出',
+  '水着',
+  'エロ',
+  '成人',
+  'おっぱい',
+  '性器',
+};
+
 /// 标题英文广告词：词边界匹配，大小写不敏感。
 final RegExp _latinAdWord = RegExp(
   r'(?<![A-Za-z])(ad|ads|advertisement|advertise|promotion|promotional|pr|sponsored|sponsor)(?![A-Za-z])',
@@ -46,6 +52,21 @@ final RegExp _cjkLeadAd = RegExp(
   caseSensitive: false,
 );
 
+/// 多页作品 caption 中的推广/下载引导词。
+const List<String> _promoGuideWords = <String>[
+  '二维码',
+  '加群',
+  '下载',
+  'htt p',
+  'http',
+  'https',
+  'www.',
+  't.me',
+  'qq群',
+  '微信群',
+  '公众号',
+];
+
 bool _isOfficialAccount(Illust illust) {
   final user = illust.user;
   if (user == null) return false;
@@ -56,24 +77,48 @@ bool _isOfficialAccount(Illust illust) {
   return account == 'pixivofficial';
 }
 
-/// 判断一个作品是否为广告 / 推广内容。
-///
-/// [includeOfficialAccount] 默认开启官方账号判定（保守实现，见文件顶部说明）。
-bool isPromotional(Illust illust, {bool includeOfficialAccount = true}) {
-  // a) tags：整词精确匹配
+bool _hasTagAd(Illust illust) {
   for (final tag in illust.tags) {
     if (_tagAdWords.contains(tag.trim().toLowerCase())) return true;
   }
+  return false;
+}
 
-  // b) title：英文词边界 + 中日文明确前缀
+bool _hasTitleAd(Illust illust) {
   final title = illust.title.trim();
-  if (title.isNotEmpty &&
-      (_latinAdWord.hasMatch(title) || _cjkLeadAd.hasMatch(title))) {
-    return true;
-  }
+  return title.isNotEmpty &&
+      (_latinAdWord.hasMatch(title) || _cjkLeadAd.hasMatch(title));
+}
 
-  // c) 发布者：官方账号（保守，见文件顶部说明）
-  if (includeOfficialAccount && _isOfficialAccount(illust)) return true;
+bool _isLowQuality(Illust illust) {
+  if (illust.totalBookmarks >= 50) return false;
+  for (final tag in illust.tags) {
+    if (_exposureTags.contains(tag.trim().toLowerCase())) return true;
+  }
+  return false;
+}
+
+bool _isFakeComic(Illust illust) {
+  if (illust.pageCount <= 3) return false;
+  final caption = (illust.caption ?? '').toLowerCase();
+  for (final word in _promoGuideWords) {
+    if (caption.contains(word)) return true;
+  }
+  return _hasTagAd(illust) || _hasTitleAd(illust);
+}
+
+/// 判断一个作品是否为需要屏蔽的内容。
+///
+/// 读取 FilterConfig.instance 的开关；总开关关闭时一律返回 false。
+bool isPromotional(Illust illust) {
+  final config = FilterConfig.instance;
+  if (!config.enabled) return false;
+
+  if (config.tags && _hasTagAd(illust)) return true;
+  if (config.title && _hasTitleAd(illust)) return true;
+  if (config.official && _isOfficialAccount(illust)) return true;
+  if (config.lowQuality && _isLowQuality(illust)) return true;
+  if (config.fakeComic && _isFakeComic(illust)) return true;
 
   return false;
 }
