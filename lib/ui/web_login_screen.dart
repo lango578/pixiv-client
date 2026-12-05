@@ -24,6 +24,7 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
   bool _busy = false;
   bool _handlingCode = false;
   String? _error;
+  InAppWebViewController? _webController;
 
   // Pixiv 回调可能落在 accounts.pixiv.net/post-redirect?code=...，
   // 也可能落在 pixiv://account/login?code=... 或 URL fragment。
@@ -139,21 +140,33 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  _error!,
-                  style: const TextStyle(fontSize: 12, color: Colors.red),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(_error!,
+                          style: const TextStyle(fontSize: 12, color: Colors.red)),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        setState(() => _error = null);
+                        _webController?.reload();
+                      },
+                      child: const Text('重试'),
+                    ),
+                  ],
                 ),
               ),
             Expanded(
               child: Stack(
                 children: [
                   InAppWebView(
-                    initialUrlRequest: URLRequest(url: WebUri(_loginUrl)),
                     initialSettings: InAppWebViewSettings(
                       userAgent: 'PixivAndroidApp/6.0.0',
                       javaScriptEnabled: true,
                     ),
                     onWebViewCreated: (controller) async {
+                      _webController = controller;
+                      // 关键：先设代理，再加载登录页。否则首屏走直连（国内打不开）→ 灰屏。
                       try {
                         await ProxyController.instance().setProxyOverride(
                           settings: ProxySettings(
@@ -164,6 +177,18 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                         );
                       } catch (_) {
                         // Android 之外的平台或低版本 WebView 不支持时静默跳过。
+                      }
+                      // 代理设置完成后才加载，确保登录页走内核。
+                      controller.loadUrl(urlRequest: URLRequest(url: WebUri(_loginUrl)));
+                    },
+                    onLoadError: (controller, url, code, message) {
+                      if (mounted) {
+                        setState(() => _error = '页面加载失败（$code）：$message。请确认内置加速已开启后重试。');
+                      }
+                    },
+                    onLoadHttpError: (controller, url, statusCode, description) {
+                      if (mounted && statusCode >= 400) {
+                        setState(() => _error = '登录页返回 $statusCode，请稍后重试。');
                       }
                     },
                     shouldOverrideUrlLoading: (controller, navigationAction) async {
