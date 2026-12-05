@@ -246,6 +246,24 @@ class PixivClient {
     return Illust.listFromJson(body);
   }
 
+  Future<List<Illust>> newIllusts({int offset = 0, int limit = 20}) async {
+    final body = await _getJson('/v1/illust/new', queryParameters: {
+      'restrict': 'all',
+      'offset': offset,
+      'limit': limit,
+    });
+    return Illust.listFromJson(body);
+  }
+
+  Future<List<Illust>> followingIllusts({int offset = 0, int limit = 20}) async {
+    final body = await _getJson('/v1/illust/follow', queryParameters: {
+      'restrict': 'all',
+      'offset': offset,
+      'limit': limit,
+    });
+    return Illust.listFromJson(body);
+  }
+
   Future<List<Novel>> novelFeed({int offset = 0, int limit = 20}) async {
     final body = await _getJson('/v1/novel/recommended', queryParameters: {
       'include_privacy_policy': true,

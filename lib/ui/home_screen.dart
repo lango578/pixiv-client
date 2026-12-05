@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import 'widgets/illust_card.dart';
 import 'illust_detail_screen.dart';
 import 'login_screen.dart';
+import 'settings_screen.dart';
 import 'theme.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -63,6 +64,13 @@ class _HomeScreenState extends State<HomeScreen> {
               onPressed: () => state.loadBookmarks(),
               tooltip: '我的收藏',
             ),
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            ),
+            tooltip: '设置',
+          ),
         ],
       ),
       body: RefreshIndicator(

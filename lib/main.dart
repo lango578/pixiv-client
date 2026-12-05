@@ -9,6 +9,7 @@ import 'core/constants.dart';
 import 'core/download_manager.dart';
 import 'core/filter_config.dart';
 import 'core/history_store.dart';
+import 'core/speed_monitor.dart';
 import 'state/app_state.dart';
 import 'ui/app.dart';
 
@@ -91,6 +92,13 @@ void main() async {
       child: const PixivApp(),
     ),
   );
+
+  // 首帧之后再拉起前台服务，避免启动阶段阻塞 UI。
+  if (prefs.getBool(PrefKeys.notifySpeed) ?? false) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      SpeedMonitor.instance.start();
+    });
+  }
 }
 
 /// 内核不可用时静默降级为直连：运行时关掉代理、模式记为 off，

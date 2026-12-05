@@ -2,10 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/clash_manager.dart';
 import '../core/constants.dart';
 import '../core/filter_config.dart';
+import '../core/speed_monitor.dart';
+import '../core/speed_notify.dart';
 import '../core/traffic_bridge.dart';
 import '../state/app_state.dart';
 import 'history_screen.dart';
@@ -13,8 +16,52 @@ import 'login_screen.dart';
 import 'theme.dart';
 import 'traffic_dialog.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  bool _notifySpeed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((prefs) {
+      if (!mounted) return;
+      setState(() {
+        _notifySpeed = prefs.getBool(PrefKeys.notifySpeed) ?? false;
+      });
+    });
+  }
+
+  Future<void> _onNotifySpeedChanged(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (value) {
+      final ok = await SpeedNotify.instance.start();
+      if (!ok) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('开启失败：请确认已授予「通知」权限，且系统允许后台前台服务'),
+            ),
+          );
+        }
+        return;
+      }
+      await SpeedMonitor.instance.start();
+    } else {
+      await SpeedMonitor.instance.stop();
+      await SpeedNotify.instance.stop();
+    }
+    await prefs.setBool(PrefKeys.notifySpeed, value);
+    if (!mounted) return;
+    setState(() {
+      _notifySpeed = value;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -386,6 +433,16 @@ class SettingsScreen extends StatelessWidget {
                 ],
               );
             },
+          ),
+
+          // ---- 通知 ----
+          _Section(title: '通知'),
+          SwitchListTile(
+            secondary: const Icon(Icons.network_check, color: AppTheme.primary),
+            title: const Text('通知栏实时网速'),
+            subtitle: const Text('常驻显示当前下行 / 上行速度（每秒刷新）'),
+            value: _notifySpeed,
+            onChanged: _onNotifySpeedChanged,
           ),
 
           const SizedBox(height: 24),

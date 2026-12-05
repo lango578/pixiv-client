@@ -5,10 +5,11 @@ import '../state/app_state.dart';
 import '../core/download_manager.dart';
 import 'theme.dart';
 import 'home_screen.dart';
+import 'new_screen.dart';
+import 'following_screen.dart';
 import 'favorites_screen.dart';
 import 'search_screen.dart';
 import 'download_screen.dart';
-import 'settings_screen.dart';
 
 class PixivApp extends StatefulWidget {
   const PixivApp({super.key});
@@ -22,10 +23,11 @@ class _PixivAppState extends State<PixivApp> {
 
   final _pages = const [
     HomeScreen(),
-    FavoritesScreen(),
     SearchScreen(),
+    NewScreen(),
     DownloadScreen(),
-    SettingsScreen(),
+    FavoritesScreen(),
+    FollowingScreen(),
   ];
 
   @override
@@ -43,28 +45,27 @@ class _PixivAppState extends State<PixivApp> {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       home: Scaffold(
-        // Android 15/16/17 强制 edge-to-edge，用 SafeArea 避开状态栏/刘海/手势条
-        body: SafeArea(
-          top: true,
-          bottom: false, // 底部导航自己处理手势条
-          child: IndexedStack(index: _index, children: _pages),
-        ),
+        body: IndexedStack(index: _index, children: _pages),
         bottomNavigationBar: BottomNavigationBar(
           currentIndex: _index,
           onTap: (i) => setState(() => _index = i),
+          type: BottomNavigationBarType.fixed,
+          iconSize: 22,
+          selectedFontSize: 11,
+          unselectedFontSize: 10,
           items: [
             const BottomNavigationBarItem(
-                icon: Icon(Icons.explore_outlined),
-                activeIcon: Icon(Icons.explore),
-                label: '首页'),
-            const BottomNavigationBarItem(
-                icon: Icon(Icons.favorite_border),
-                activeIcon: Icon(Icons.favorite),
-                label: '收藏'),
+                icon: Icon(Icons.home_outlined),
+                activeIcon: Icon(Icons.home),
+                label: '主页'),
             const BottomNavigationBarItem(
                 icon: Icon(Icons.search_outlined),
                 activeIcon: Icon(Icons.search),
                 label: '搜索'),
+            const BottomNavigationBarItem(
+                icon: Icon(Icons.auto_awesome_outlined),
+                activeIcon: Icon(Icons.auto_awesome),
+                label: '新作'),
             BottomNavigationBarItem(
               icon: Badge(
                 isLabelVisible: downloads.active.isNotEmpty,
@@ -75,9 +76,13 @@ class _PixivAppState extends State<PixivApp> {
               label: '下载',
             ),
             const BottomNavigationBarItem(
-                icon: Icon(Icons.settings_outlined),
-                activeIcon: Icon(Icons.settings),
-                label: '设置'),
+                icon: Icon(Icons.favorite_border),
+                activeIcon: Icon(Icons.favorite),
+                label: '收藏'),
+            const BottomNavigationBarItem(
+                icon: Icon(Icons.people_outline),
+                activeIcon: Icon(Icons.people),
+                label: '关注'),
           ],
         ),
       ),

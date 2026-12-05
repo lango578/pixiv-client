@@ -1,0 +1,157 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+import 'package:provider/provider.dart';
+
+import '../core/client.dart';
+import '../models/illust.dart';
+import 'illust_detail_screen.dart';
+import 'theme.dart';
+import 'widgets/illust_card.dart';
+
+class NewScreen extends StatefulWidget {
+  const NewScreen({super.key});
+
+  @override
+  State<NewScreen> createState() => _NewScreenState();
+}
+
+class _NewScreenState extends State<NewScreen> {
+  static const _pageSize = 20;
+
+  List<Illust> _items = const [];
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  String? _error;
+  final ScrollController _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_scroll.position.extentAfter < 400) _loadMore();
+  }
+
+  Future<void> _refresh() async {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final items = await context.read<PixivClient>().newIllusts(limit: _pageSize);
+      if (!mounted) return;
+      setState(() {
+        _items = items;
+        _hasMore = items.length == _pageSize;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading || _loadingMore || !_hasMore || !mounted) return;
+    setState(() => _loadingMore = true);
+    try {
+      final more = await context
+          .read<PixivClient>()
+          .newIllusts(offset: _items.length, limit: _pageSize);
+      if (!mounted) return;
+      setState(() {
+        _items = [..._items, ...more];
+        _hasMore = more.length == _pageSize;
+      });
+    } catch (_) {
+      // 分页失败保留已加载内容，下拉可重试。
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  Widget _message(String text, {required IconData icon, VoidCallback? onRetry}) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        const SizedBox(height: 160),
+        Center(child: Icon(icon, size: 48, color: AppTheme.subtext)),
+        const SizedBox(height: 12),
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Text(
+              text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 14, color: AppTheme.subtext),
+            ),
+          ),
+        ),
+        if (onRetry != null) ...[
+          const SizedBox(height: 16),
+          Center(
+            child: ElevatedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('重试'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('新作')),
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        child: _loading && _items.isEmpty
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null && _items.isEmpty
+                ? _message('加载新作失败，请检查网络或登录后重试：$_error',
+                    icon: Icons.cloud_off_outlined, onRetry: _refresh)
+                : _items.isEmpty
+                    ? _message('暂无新作，下拉刷新再试', icon: Icons.auto_awesome_outlined)
+                    : MasonryGridView.count(
+                        controller: _scroll,
+                        crossAxisCount: 2,
+                        mainAxisSpacing: 4,
+                        crossAxisSpacing: 4,
+                        padding: const EdgeInsets.all(4),
+                        itemCount: _items.length + (_loadingMore ? 1 : 0),
+                        itemBuilder: (context, i) {
+                          if (i >= _items.length) {
+                            return const SizedBox(
+                              height: 120,
+                              child: Center(child: CircularProgressIndicator()),
+                            );
+                          }
+                          final illust = _items[i];
+                          return IllustCard(
+                            illust: illust,
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => IllustDetailScreen(illust: illust),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+      ),
+    );
+  }
+}

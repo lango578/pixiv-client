@@ -57,6 +57,9 @@ class PrefKeys {
   static const proxyPort = 'vpn.proxy_port';
   static const downloadDir = 'download.dir';
 
+  // 通知栏实时网速
+  static const notifySpeed = 'notify.speed';
+
   // 内容过滤
   static const filterEnabled = 'filter.enabled';
   static const filterTags = 'filter.tags';
