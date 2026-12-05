@@ -30,12 +30,19 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
   String? _error;
   InAppWebViewController? _webController;
 
-  // 网络类加载失败时自动切节点的重试状态（最多 2 次）。
+  // 网络类加载失败时轮换节点重试的状态（最多 4 次）。
   int _networkRetryCount = 0;
   bool _switchingNode = false;
   bool _handlingLoadError = false;
   String? _notice;
   ClashManager? _clashManager;
+
+  // 轮换节点：按延迟从低到高排序、排除测速失败(9999)的节点；
+  // 每次网络错误重试切到列表里的下一个，避免反复选同一个
+  // 「TCP 快但 TLS 被 Pixiv 掐断」的节点。只在首次错误时测速+排序一次。
+  int _nodeRotateIndex = 0;
+  List<String>? _sortedNodeNames;
+  static const int _failedLatencyMs = 9999;
 
   // 登录页必须先确认内置内核已监听 7890，否则 WebView 指向空端口会灰屏。
   bool _coreReady = false;
@@ -212,15 +219,56 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
     }
   }
 
-  /// 自动切到最快节点并重试当前页。
-  Future<void> _retryWithBestNode() async {
+  /// 首次网络错误时按延迟构建轮换节点列表（排除测速失败 9999 的节点）。
+  Future<List<String>> _ensureSortedNodeNames(ClashManager manager) async {
+    final cached = _sortedNodeNames;
+    if (cached != null && cached.isNotEmpty) return cached;
+    if (manager.nodes.isEmpty) return <String>[];
+
+    await manager.measureLatency();
+    final names = manager.nodes
+        .map((node) => node.name)
+        .where((name) =>
+            (manager.latencies[name] ?? _failedLatencyMs) < _failedLatencyMs)
+        .toList()
+      ..sort((a, b) => (manager.latencies[a] ?? _failedLatencyMs)
+          .compareTo(manager.latencies[b] ?? _failedLatencyMs));
+    _sortedNodeNames = names;
+    return names;
+  }
+
+  /// 从轮换列表的当前索引开始，跳过正在使用的节点，切到下一个可用节点。
+  /// switchToNode 失败就继续试下一个索引；全部失败时返回 null，由调用方 reload。
+  Future<String?> _switchToNextRotatingNode(ClashManager manager) async {
+    final candidates = await _ensureSortedNodeNames(manager);
+    if (candidates.isEmpty) return null;
+
+    for (var offset = 0; offset < candidates.length; offset++) {
+      final index = (_nodeRotateIndex + offset) % candidates.length;
+      final name = candidates[index];
+      // 当前节点就是它本身（或已切换到它），直接跳到下一个候选。
+      if (name == manager.selectedNodeName) continue;
+      try {
+        if (await manager.switchToNode(name)) {
+          _nodeRotateIndex = index + 1;
+          return name;
+        }
+      } catch (_) {
+        // 该节点切换失败，继续尝试后续索引。
+      }
+    }
+    return null;
+  }
+
+  /// 网络错误时轮换到下一个节点并重试当前页（不再固定选最快节点）。
+  Future<void> _retryWithRotatingNode() async {
     if (_handlingLoadError || _switchingNode || !mounted) return;
     _handlingLoadError = true;
     _switchingNode = true;
     if (mounted) {
       setState(() {
         _error = null;
-        _notice = '网络不稳定，正在自动切换节点重试（${_networkRetryCount + 1}/2）…';
+        _notice = '网络不稳定，正在自动切换节点重试（${_networkRetryCount + 1}/4）…';
       });
     }
     try {
@@ -228,9 +276,9 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
       final manager = _clashManager;
       if (manager != null) {
         try {
-          await manager.autoSwitchOnSlow();
+          await _switchToNextRotatingNode(manager);
         } catch (_) {
-          // 切节点失败仍尝试 reload：可能节点已经恢复正常。
+          // 测速/切节点失败仍尝试 reload：可能节点已经恢复正常。
         }
       }
       await _waitForCorePort();
@@ -238,7 +286,7 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
       if (!mounted) return;
       setState(() {
         _networkRetryCount++;
-        _notice = '网络不稳定，已自动切换节点重试（$_networkRetryCount/2）';
+        _notice = '网络不稳定，已自动切换节点重试（$_networkRetryCount/4）';
       });
       _webController?.reload();
     } finally {
@@ -341,7 +389,7 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                                 _notice = null;
                                 _networkRetryCount = 0;
                               });
-                              _retryWithBestNode();
+                              _retryWithRotatingNode();
                             },
                       child: const Text('重试'),
                     ),
@@ -414,8 +462,8 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                               onLoadError: (controller, url, code, message) {
                                 if (!mounted || _handlingLoadError) return;
                                 if (_isNetworkLoadError(code, message) &&
-                                    _networkRetryCount < 2) {
-                                  _retryWithBestNode();
+                                    _networkRetryCount < 4) {
+                                  _retryWithRotatingNode();
                                   return;
                                 }
                                 setState(() {
