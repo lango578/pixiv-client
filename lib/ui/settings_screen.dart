@@ -24,6 +24,546 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('设置')),
+      body: ListView(
+        children: [
+          _entry(
+            context: context,
+            icon: Icons.account_circle,
+            title: '账号',
+            subtitle: '登录状态 · 浏览记录',
+            pageBuilder: (ctx) {
+              final state = ctx.watch<AppState>();
+              return _AccountSection(state: state);
+            },
+          ),
+          _entry(
+            context: context,
+            icon: Icons.cloud,
+            title: 'Clash 订阅与加速',
+            subtitle: '订阅 · 节点 · 测速 · 本机流量 · 智能加速',
+            pageBuilder: (ctx) {
+              final state = ctx.watch<AppState>();
+              final clash = ctx.watch<ClashManager>();
+              return _ClashSection(state: state, clash: clash);
+            },
+          ),
+          _entry(
+            context: context,
+            icon: Icons.download,
+            title: '下载',
+            subtitle: '保存位置 · 并发下载数',
+            pageBuilder: (ctx) {
+              final state = ctx.watch<AppState>();
+              return _DownloadSection(state: state);
+            },
+          ),
+          _entry(
+            context: context,
+            icon: Icons.filter_alt,
+            title: '内容过滤',
+            subtitle: '广告 · 官方账号 · 低质暴露向 · 伪装漫画',
+            pageBuilder: (ctx) {
+              final state = ctx.watch<AppState>();
+              return _FilterSection(state: state);
+            },
+          ),
+          _entry(
+            context: context,
+            icon: Icons.notifications,
+            title: '通知',
+            subtitle: '通知栏实时网速',
+            pageBuilder: (_) => const _NotificationSection(),
+          ),
+          const SizedBox(height: 24),
+          Center(
+            child: Text('Pixiv Client 1.0.0 · 第三方非官方客户端',
+                style: const TextStyle(fontSize: 11, color: AppTheme.subtext)),
+          ),
+          const SizedBox(height: 40),
+        ],
+      ),
+    );
+  }
+
+  Widget _entry({
+    required BuildContext context,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Widget Function(BuildContext context) pageBuilder,
+  }) {
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: ListTile(
+        leading: Icon(icon, color: AppTheme.primary),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => _SettingsDetailPage(
+              title: title,
+              builder: pageBuilder,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsDetailPage extends StatelessWidget {
+  const _SettingsDetailPage({
+    required this.title,
+    required this.builder,
+  });
+
+  final String title;
+  final Widget Function(BuildContext context) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: ListView(children: [builder(context)]),
+    );
+  }
+}
+
+class _AccountSection extends StatelessWidget {
+  const _AccountSection({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ---- 账号 ----
+        _Section(title: '账号'),
+        ListTile(
+          leading: const Icon(Icons.account_circle_outlined,
+              color: AppTheme.primary),
+          title: Text(state.loggedIn ? '已登录' : '尚未登录'),
+          subtitle: Text(state.loggedIn ? '令牌已保存，自动续期' : '登录后可用推荐 / 收藏 / 关注'),
+          trailing: state.loggedIn
+              ? TextButton(
+                  onPressed: () => state.client.logout(),
+                  child: const Text('退出'),
+                )
+              : const Icon(Icons.chevron_right),
+          onTap: state.loggedIn
+              ? null
+              : () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const LoginScreen())),
+        ),
+
+        // ---- 浏览记录 ----
+        ListTile(
+          leading: const Icon(Icons.history, color: AppTheme.primary),
+          title: const Text('浏览记录'),
+          subtitle: const Text('本机保存的漫画 / 插画浏览元数据，不含图片文件'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const HistoryScreen())),
+        ),
+      ],
+    );
+  }
+}
+
+class _ClashSection extends StatelessWidget {
+  const _ClashSection({required this.state, required this.clash});
+
+  final AppState state;
+  final ClashManager clash;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ---- Clash 订阅 ----
+        _Section(title: 'Clash 订阅'),
+        ListTile(
+          leading: const Icon(Icons.cloud_download_outlined,
+              color: AppTheme.primary),
+          title: const Text('订阅地址'),
+          subtitle: Text(
+            clash.subscriptionUrl.isEmpty
+                ? '未配置（可在代码中内置 https 链接）'
+                : _maskSubscriptionUrl(clash.subscriptionUrl),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: clash.loading
+              ? const SizedBox(
+                  height: 18,
+                  width: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : TextButton(
+                  onPressed: () => clash.refresh(), child: const Text('刷新')),
+          onTap: () => _showClashUrlDialog(context, clash),
+        ),
+        if (clash.error != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(clash.error!,
+                style: const TextStyle(fontSize: 11, color: Colors.red)),
+          ),
+        _TrafficInfoTile(clash: clash),
+        Column(
+          children: [
+            if (clash.nodes.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: Row(
+                  children: [
+                    Text('已解析 ${clash.nodes.length} 个节点 · 当前使用',
+                        style: const TextStyle(
+                            fontSize: 12, color: AppTheme.subtext)),
+                    const Spacer(),
+                    clash.measuring
+                        ? SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              value: clash.nodes.isEmpty
+                                  ? null
+                                  : clash.measuredCount / clash.nodes.length,
+                            ),
+                          )
+                        : TextButton(
+                            onPressed: () async {
+                              await clash.measureLatency();
+                              final best = await clash.selectBestNode();
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(best == null
+                                      ? '测速完成，暂无可用节点'
+                                      : '测速完成，已选择 $best'),
+                                ),
+                              );
+                            },
+                            child: const Text('测速并选最优'),
+                          ),
+                  ],
+                ),
+              ),
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  border: Border.all(color: AppTheme.divider),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  value: clash.selectedNodeName,
+                  underline: const SizedBox(),
+                  items: clash.nodes.map((n) {
+                    final latency = clash.latencies[n.name];
+                    final label = latency == null
+                        ? n.name
+                        : '${n.name} (${latency >= 9999 ? "超时" : "${latency}ms"})';
+                    return DropdownMenuItem(
+                      value: n.name,
+                      child: Text(label, overflow: TextOverflow.ellipsis),
+                    );
+                  }).toList(),
+                  onChanged: clash.measuring
+                      ? null
+                      : (name) {
+                          if (name != null) clash.selectNode(name);
+                        },
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                child: Text(
+                  'App 启动自动连接最优节点；加载变慢时会自动切换到最快线路。',
+                  style: TextStyle(fontSize: 11, color: AppTheme.subtext),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.flash_on, color: AppTheme.primary),
+                title: const Text('应用 Clash 到 Pixiv 加速'),
+                subtitle: Text('本机 mixed-port ${clash.mixedPort}'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await state.client.useClashMixedPort(
+                    host: clash.proxyHost,
+                    port: clash.proxyPort,
+                  );
+                  await state.setAccelerateMode(AccelerateMode.auto);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('已切换到 Clash 分流')),
+                    );
+                  }
+                },
+              ),
+            ],
+            ListTile(
+              leading: Icon(
+                clash.coreRunning
+                    ? Icons.power_settings_new
+                    : Icons.play_circle_outline,
+                color: clash.coreRunning ? Colors.green : AppTheme.primary,
+              ),
+              title: Text(clash.coreRunning ? '内置内核运行中' : '启动内置内核'),
+              subtitle: Text(
+                clash.coreRunning
+                    ? 'mihomo 已监听 ${clash.mixedPort}'
+                    : '用内置 mihomo 直接跑 vless/trojan 节点，无需外部 Clash',
+              ),
+              trailing: TextButton(
+                onPressed: () async {
+                  if (clash.coreRunning) {
+                    await clash.stopCore();
+                  } else {
+                    final ok = await clash.startCore();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(
+                            ok ? '内核已启动' : '内核启动失败：${clash.error ?? "未知"}'),
+                      ));
+                    }
+                  }
+                },
+                child: Text(clash.coreRunning ? '停止' : '启动'),
+              ),
+            ),
+          ],
+        ),
+
+        // ---- 加速 ----
+        _Section(title: '网络加速（内置）'),
+        const _TrafficCard(),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Text(
+            '智能分流：仅 Pixiv 域名走加速通道，其它网站直连，不影响日常使用。',
+            style: const TextStyle(fontSize: 12, color: AppTheme.subtext),
+          ),
+        ),
+        for (final mode in AccelerateMode.values)
+          RadioListTile<AccelerateMode>(
+            value: mode,
+            groupValue: state.accelerateMode,
+            onChanged: (m) => state.setAccelerateMode(m!),
+            title: Text(mode.label),
+            subtitle: Text(
+              switch (mode) {
+                AccelerateMode.auto => 'HTTP/SOCKS 代理 + 域名分流（推荐）',
+                AccelerateMode.vpn => '系统级 VPN 隧道（实验性，建议优先用上面的智能加速）',
+                AccelerateMode.proxy => '手动指定代理，所有 Pixiv 请求经它',
+                AccelerateMode.off => '不使用任何加速',
+              },
+            ),
+            secondary: Icon(
+              switch (mode) {
+                AccelerateMode.vpn => Icons.vpn_key_outlined,
+                AccelerateMode.auto => Icons.bolt,
+                AccelerateMode.proxy => Icons.settings_remote_outlined,
+                AccelerateMode.off => Icons.block,
+              },
+              color: AppTheme.primary,
+            ),
+          ),
+        if (state.accelerateMode == AccelerateMode.vpn)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                Icon(Icons.circle,
+                    size: 10,
+                    color: state.vpnActive ? Colors.green : Colors.orange),
+                const SizedBox(width: 6),
+                Text(state.vpnActive ? 'VPN 隧道已连接' : 'VPN 隧道未连接',
+                    style: const TextStyle(fontSize: 12)),
+                const Spacer(),
+                TextButton(
+                  onPressed: () =>
+                      state.vpnActive ? state.stopVpn() : state.startVpn(),
+                  child: Text(state.vpnActive ? '断开' : '连接'),
+                ),
+              ],
+            ),
+          ),
+        ListTile(
+          leading: const Icon(Icons.dns_outlined, color: AppTheme.primary),
+          title: const Text('代理地址'),
+          subtitle: Text('${state.proxyHost}:${state.proxyPort}'),
+          onTap: () => _showProxyDialog(context, state),
+        ),
+      ],
+    );
+  }
+}
+
+class _DownloadSection extends StatelessWidget {
+  const _DownloadSection({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ---- 下载 ----
+        _Section(title: '下载'),
+        ListTile(
+          leading: const Icon(Icons.folder_outlined, color: AppTheme.primary),
+          title: const Text('保存位置'),
+          subtitle: FutureBuilder<String>(
+            future: state.downloads.saveDir,
+            builder: (_, snap) => Text(snap.data ?? '应用私有目录/PixivClient/PDF'),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.speed, color: AppTheme.primary),
+          title: const Text('并发下载数'),
+          subtitle: const Text('默认 2，最高 6'),
+          trailing: DropdownButton<int>(
+            value: 2,
+            items: [1, 2, 3, 4, 6]
+                .map((n) => DropdownMenuItem(value: n, child: Text('$n')))
+                .toList(),
+            onChanged: (v) {
+              if (v != null) state.downloads.concurrency = v;
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FilterSection extends StatelessWidget {
+  const _FilterSection({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ---- 内容过滤 ----
+        _Section(title: '内容过滤'),
+        ValueListenableBuilder<int>(
+          valueListenable: FilterConfig.instance.revision,
+          builder: (context, _, __) {
+            final filter = FilterConfig.instance;
+            Future<void> changed(
+                Future<void> Function(bool) setter, bool v) async {
+              // setter 内部会 bump revision：首页监听到后自动 reload（无需重启）。
+              await setter(v);
+              // 其余列表不在首页监听范围内，这里一并刷新。
+              if (state.ranking.isNotEmpty) {
+                await state.loadRanking(refresh: true);
+              }
+              if (state.bookmarks.isNotEmpty) {
+                await state.loadBookmarks();
+              }
+              if (state.searchKeyword.isNotEmpty) {
+                await state.search(state.searchKeyword);
+              }
+            }
+
+            return Column(
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.filter_alt_outlined,
+                      color: AppTheme.primary),
+                  title: const Text('启用内容过滤'),
+                  subtitle: const Text('总开关；关闭后所有列表都不做屏蔽'),
+                  value: filter.enabled,
+                  onChanged: (v) => changed(filter.setEnabled, v),
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.label_off_outlined,
+                      color: AppTheme.primary),
+                  title: const Text('屏蔽广告标签'),
+                  subtitle: const Text('标签含「广告 / PR / 推广 / 赞助」等词的作品'),
+                  value: filter.tags,
+                  onChanged:
+                      filter.enabled ? (v) => changed(filter.setTags, v) : null,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.text_fields_outlined,
+                      color: AppTheme.primary),
+                  title: const Text('屏蔽广告标题'),
+                  subtitle: const Text('标题以「广告 / 広告 / PR / タイアップ」等开头或含推广词'),
+                  value: filter.title,
+                  onChanged: filter.enabled
+                      ? (v) => changed(filter.setTitle, v)
+                      : null,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.verified_user_outlined,
+                      color: AppTheme.primary),
+                  title: const Text('屏蔽官方推广账号'),
+                  subtitle: const Text('Pixiv 官方账号（pixiv_official）发布的推广内容'),
+                  value: filter.official,
+                  onChanged: filter.enabled
+                      ? (v) => changed(filter.setOfficial, v)
+                      : null,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.no_adult_content_outlined,
+                      color: AppTheme.primary),
+                  title: const Text('屏蔽低质暴露向'),
+                  subtitle:
+                      const Text('总收藏低于 50 且标签含 R18 / NSFW / 露出 / 水着等暴露词'),
+                  value: filter.lowQuality,
+                  onChanged: filter.enabled
+                      ? (v) => changed(filter.setLowQuality, v)
+                      : null,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.auto_stories_outlined,
+                      color: AppTheme.primary),
+                  title: const Text('屏蔽伪装成漫画的广告'),
+                  subtitle: const Text('超过 3 页且简介含二维码 / 加群 / 下载链接，或标签/标题带推广词'),
+                  value: filter.fakeComic,
+                  onChanged: filter.enabled
+                      ? (v) => changed(filter.setFakeComic, v)
+                      : null,
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  child: Text(
+                    '改动立即生效（自动重新加载列表），并保存到本机。',
+                    style: TextStyle(fontSize: 11, color: AppTheme.subtext),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _NotificationSection extends StatefulWidget {
+  const _NotificationSection();
+
+  @override
+  State<_NotificationSection> createState() => _NotificationSectionState();
+}
+
+class _NotificationSectionState extends State<_NotificationSection> {
   bool _notifySpeed = false;
 
   @override
@@ -65,473 +605,99 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
-    final clash = context.watch<ClashManager>();
-    return Scaffold(
-      appBar: AppBar(title: const Text('设置')),
-      body: ListView(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ---- 通知 ----
+        _Section(title: '通知'),
+        SwitchListTile(
+          secondary: const Icon(Icons.network_check, color: AppTheme.primary),
+          title: const Text('通知栏实时网速'),
+          subtitle: const Text('常驻显示当前下行 / 上行速度（每秒刷新）'),
+          value: _notifySpeed,
+          onChanged: _onNotifySpeedChanged,
+        ),
+      ],
+    );
+  }
+}
+
+String _maskSubscriptionUrl(String url) {
+  return url.replaceAllMapped(
+    RegExp(r'(token=)[^&#\s]+', caseSensitive: false),
+    (m) => '${m.group(1)}****',
+  );
+}
+
+void _showClashUrlDialog(BuildContext context, ClashManager clash) {
+  final c = TextEditingController(text: clash.subscriptionUrl);
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Clash 订阅地址'),
+      content: TextField(
+        controller: c,
+        decoration: const InputDecoration(
+          labelText: 'https://...',
+          hintText: '粘贴 Clash 订阅链接',
+        ),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+        TextButton(
+          onPressed: () async {
+            await clash.setSubscriptionUrl(c.text);
+            await clash.refresh();
+            if (ctx.mounted) Navigator.pop(ctx);
+          },
+          child: const Text('保存并拉取'),
+        ),
+      ],
+    ),
+  );
+}
+
+void _showProxyDialog(BuildContext context, AppState state) {
+  final host = TextEditingController(text: state.proxyHost);
+  final port = TextEditingController(text: '${state.proxyPort}');
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('代理设置'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          // ---- 账号 ----
-          _Section(title: '账号'),
-          ListTile(
-            leading: const Icon(Icons.account_circle_outlined, color: AppTheme.primary),
-            title: Text(state.loggedIn ? '已登录' : '尚未登录'),
-            subtitle: Text(state.loggedIn
-                ? '令牌已保存，自动续期'
-                : '登录后可用推荐 / 收藏 / 关注'),
-            trailing: state.loggedIn
-                ? TextButton(
-                    onPressed: () => state.client.logout(),
-                    child: const Text('退出'),
-                  )
-                : const Icon(Icons.chevron_right),
-            onTap: state.loggedIn
-                ? null
-                : () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const LoginScreen())),
+          TextField(
+            controller: host,
+            decoration: const InputDecoration(labelText: '主机 / 域名'),
           ),
-
-          // ---- 浏览记录 ----
-          ListTile(
-            leading: const Icon(Icons.history, color: AppTheme.primary),
-            title: const Text('浏览记录'),
-            subtitle: const Text('本机保存的漫画 / 插画浏览元数据，不含图片文件'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const HistoryScreen())),
+          TextField(
+            controller: port,
+            decoration: const InputDecoration(labelText: '端口'),
+            keyboardType: TextInputType.number,
           ),
-
-          // ---- Clash 订阅 ----
-          _Section(title: 'Clash 订阅'),
-          ListTile(
-            leading: const Icon(Icons.cloud_download_outlined,
-                color: AppTheme.primary),
-            title: const Text('订阅地址'),
-            subtitle: Text(
-              clash.subscriptionUrl.isEmpty
-                  ? '未配置（可在代码中内置 https 链接）'
-                  : _maskSubscriptionUrl(clash.subscriptionUrl),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: clash.loading
-                ? const SizedBox(
-                    height: 18,
-                    width: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : TextButton(
-                    onPressed: () => clash.refresh(), child: const Text('刷新')),
-            onTap: () => _showClashUrlDialog(context, clash),
-          ),
-          if (clash.error != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(clash.error!,
-                  style: const TextStyle(fontSize: 11, color: Colors.red)),
-            ),
-          _TrafficInfoTile(clash: clash),
-          Column(
-            children: [
-              if (clash.nodes.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                  child: Row(
-                    children: [
-                      Text('已解析 ${clash.nodes.length} 个节点 · 当前使用',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppTheme.subtext)),
-                      const Spacer(),
-                      clash.measuring
-                          ? SizedBox(
-                              height: 18,
-                              width: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                value: clash.nodes.isEmpty
-                                    ? null
-                                    : clash.measuredCount /
-                                        clash.nodes.length,
-                              ),
-                            )
-                          : TextButton(
-                              onPressed: () async {
-                                await clash.measureLatency();
-                                final best = await clash.selectBestNode();
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(best == null
-                                        ? '测速完成，暂无可用节点'
-                                        : '测速完成，已选择 $best'),
-                                  ),
-                                );
-                              },
-                              child: const Text('测速并选最优'),
-                            ),
-                    ],
-                  ),
-                ),
-                Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 16),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: AppTheme.divider),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    value: clash.selectedNodeName,
-                    underline: const SizedBox(),
-                    items: clash.nodes.map((n) {
-                      final latency = clash.latencies[n.name];
-                      final label = latency == null
-                          ? n.name
-                          : '${n.name} (${latency >= 9999 ? "超时" : "${latency}ms"})';
-                      return DropdownMenuItem(
-                        value: n.name,
-                        child: Text(label, overflow: TextOverflow.ellipsis),
-                      );
-                    }).toList(),
-                    onChanged: clash.measuring
-                        ? null
-                        : (name) {
-                            if (name != null) clash.selectNode(name);
-                          },
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                  child: Text(
-                    'App 启动自动连接最优节点；加载变慢时会自动切换到最快线路。',
-                    style: TextStyle(fontSize: 11, color: AppTheme.subtext),
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.flash_on, color: AppTheme.primary),
-                  title: const Text('应用 Clash 到 Pixiv 加速'),
-                  subtitle: Text('本机 mixed-port ${clash.mixedPort}'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () async {
-                    await state.client.useClashMixedPort(
-                      host: clash.proxyHost,
-                      port: clash.proxyPort,
-                    );
-                    await state.setAccelerateMode(AccelerateMode.auto);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('已切换到 Clash 分流')),
-                      );
-                    }
-                  },
-                ),
-              ],
-              ListTile(
-                leading: Icon(
-                  clash.coreRunning ? Icons.power_settings_new : Icons.play_circle_outline,
-                  color: clash.coreRunning ? Colors.green : AppTheme.primary,
-                ),
-                title: Text(clash.coreRunning ? '内置内核运行中' : '启动内置内核'),
-                subtitle: Text(
-                  clash.coreRunning
-                      ? 'mihomo 已监听 ${clash.mixedPort}'
-                      : '用内置 mihomo 直接跑 vless/trojan 节点，无需外部 Clash',
-                ),
-                trailing: TextButton(
-                  onPressed: () async {
-                    if (clash.coreRunning) {
-                      await clash.stopCore();
-                    } else {
-                      final ok = await clash.startCore();
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text(ok ? '内核已启动' : '内核启动失败：${clash.error ?? "未知"}'),
-                        ));
-                      }
-                    }
-                  },
-                  child: Text(clash.coreRunning ? '停止' : '启动'),
-                ),
-              ),
-            ],
-          ),
-
-          // ---- 加速 ----
-          _Section(title: '网络加速（内置）'),
-          const _TrafficCard(),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text(
-              '智能分流：仅 Pixiv 域名走加速通道，其它网站直连，不影响日常使用。',
-              style: const TextStyle(fontSize: 12, color: AppTheme.subtext),
-            ),
-          ),
-          for (final mode in AccelerateMode.values)
-            RadioListTile<AccelerateMode>(
-              value: mode,
-              groupValue: state.accelerateMode,
-              onChanged: (m) => state.setAccelerateMode(m!),
-              title: Text(mode.label),
-              subtitle: Text(
-                switch (mode) {
-                  AccelerateMode.auto => 'HTTP/SOCKS 代理 + 域名分流（推荐）',
-                  AccelerateMode.vpn => '系统级 VPN 隧道（实验性，建议优先用上面的智能加速）',
-                  AccelerateMode.proxy => '手动指定代理，所有 Pixiv 请求经它',
-                  AccelerateMode.off => '不使用任何加速',
-                },
-              ),
-              secondary: Icon(
-                switch (mode) {
-                  AccelerateMode.vpn => Icons.vpn_key_outlined,
-                  AccelerateMode.auto => Icons.bolt,
-                  AccelerateMode.proxy => Icons.settings_remote_outlined,
-                  AccelerateMode.off => Icons.block,
-                },
-                color: AppTheme.primary,
-              ),
-            ),
-          if (state.accelerateMode == AccelerateMode.vpn)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Row(
-                children: [
-                  Icon(Icons.circle,
-                      size: 10,
-                      color: state.vpnActive ? Colors.green : Colors.orange),
-                  const SizedBox(width: 6),
-                  Text(state.vpnActive ? 'VPN 隧道已连接' : 'VPN 隧道未连接',
-                      style: const TextStyle(fontSize: 12)),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () => state.vpnActive
-                        ? state.stopVpn()
-                        : state.startVpn(),
-                    child: Text(state.vpnActive ? '断开' : '连接'),
-                  ),
-                ],
-              ),
-            ),
-          ListTile(
-            leading: const Icon(Icons.dns_outlined, color: AppTheme.primary),
-            title: const Text('代理地址'),
-            subtitle: Text('${state.proxyHost}:${state.proxyPort}'),
-            onTap: () => _showProxyDialog(context, state),
-          ),
-
-          // ---- 下载 ----
-          _Section(title: '下载'),
-          ListTile(
-            leading: const Icon(Icons.folder_outlined, color: AppTheme.primary),
-            title: const Text('保存位置'),
-            subtitle: FutureBuilder<String>(
-              future: state.downloads.saveDir,
-              builder: (_, snap) => Text(snap.data ?? '应用私有目录/PixivClient/PDF'),
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.speed, color: AppTheme.primary),
-            title: const Text('并发下载数'),
-            subtitle: const Text('默认 2，最高 6'),
-            trailing: DropdownButton<int>(
-              value: 2,
-              items: [1, 2, 3, 4, 6]
-                  .map((n) => DropdownMenuItem(value: n, child: Text('$n')))
-                  .toList(),
-              onChanged: (v) {
-                if (v != null) state.downloads.concurrency = v;
-              },
-            ),
-          ),
-
-          // ---- 内容过滤 ----
-          _Section(title: '内容过滤'),
-          ValueListenableBuilder<int>(
-            valueListenable: FilterConfig.instance.revision,
-            builder: (context, _, __) {
-              final filter = FilterConfig.instance;
-              Future<void> changed(Future<void> Function(bool) setter, bool v) async {
-                // setter 内部会 bump revision：首页监听到后自动 reload（无需重启）。
-                await setter(v);
-                // 其余列表不在首页监听范围内，这里一并刷新。
-                if (state.ranking.isNotEmpty) {
-                  await state.loadRanking(refresh: true);
-                }
-                if (state.bookmarks.isNotEmpty) {
-                  await state.loadBookmarks();
-                }
-                if (state.searchKeyword.isNotEmpty) {
-                  await state.search(state.searchKeyword);
-                }
-              }
-
-              return Column(
-                children: [
-                  SwitchListTile(
-                    secondary: const Icon(Icons.filter_alt_outlined,
-                        color: AppTheme.primary),
-                    title: const Text('启用内容过滤'),
-                    subtitle: const Text('总开关；关闭后所有列表都不做屏蔽'),
-                    value: filter.enabled,
-                    onChanged: (v) => changed(filter.setEnabled, v),
-                  ),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.label_off_outlined,
-                        color: AppTheme.primary),
-                    title: const Text('屏蔽广告标签'),
-                    subtitle: const Text('标签含「广告 / PR / 推广 / 赞助」等词的作品'),
-                    value: filter.tags,
-                    onChanged: filter.enabled
-                        ? (v) => changed(filter.setTags, v)
-                        : null,
-                  ),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.text_fields_outlined,
-                        color: AppTheme.primary),
-                    title: const Text('屏蔽广告标题'),
-                    subtitle: const Text('标题以「广告 / 広告 / PR / タイアップ」等开头或含推广词'),
-                    value: filter.title,
-                    onChanged: filter.enabled
-                        ? (v) => changed(filter.setTitle, v)
-                        : null,
-                  ),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.verified_user_outlined,
-                        color: AppTheme.primary),
-                    title: const Text('屏蔽官方推广账号'),
-                    subtitle: const Text('Pixiv 官方账号（pixiv_official）发布的推广内容'),
-                    value: filter.official,
-                    onChanged: filter.enabled
-                        ? (v) => changed(filter.setOfficial, v)
-                        : null,
-                  ),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.no_adult_content_outlined,
-                        color: AppTheme.primary),
-                    title: const Text('屏蔽低质暴露向'),
-                    subtitle: const Text('总收藏低于 50 且标签含 R18 / NSFW / 露出 / 水着等暴露词'),
-                    value: filter.lowQuality,
-                    onChanged: filter.enabled
-                        ? (v) => changed(filter.setLowQuality, v)
-                        : null,
-                  ),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.auto_stories_outlined,
-                        color: AppTheme.primary),
-                    title: const Text('屏蔽伪装成漫画的广告'),
-                    subtitle: const Text('超过 3 页且简介含二维码 / 加群 / 下载链接，或标签/标题带推广词'),
-                    value: filter.fakeComic,
-                    onChanged: filter.enabled
-                        ? (v) => changed(filter.setFakeComic, v)
-                        : null,
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                    child: Text(
-                      '改动立即生效（自动重新加载列表），并保存到本机。',
-                      style: TextStyle(fontSize: 11, color: AppTheme.subtext),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-
-          // ---- 通知 ----
-          _Section(title: '通知'),
-          SwitchListTile(
-            secondary: const Icon(Icons.network_check, color: AppTheme.primary),
-            title: const Text('通知栏实时网速'),
-            subtitle: const Text('常驻显示当前下行 / 上行速度（每秒刷新）'),
-            value: _notifySpeed,
-            onChanged: _onNotifySpeedChanged,
-          ),
-
-          const SizedBox(height: 24),
-          Center(
-            child: Text('Pixiv Client 1.0.0 · 第三方非官方客户端',
-                style: const TextStyle(fontSize: 11, color: AppTheme.subtext)),
-          ),
-          const SizedBox(height: 40),
+          const SizedBox(height: 8),
+          const Text('本机 SOCKS5 示例：127.0.0.1:10809',
+              style: TextStyle(fontSize: 11, color: AppTheme.subtext)),
         ],
       ),
-    );
-  }
-
-  String _maskSubscriptionUrl(String url) {
-    return url.replaceAllMapped(
-      RegExp(r'(token=)[^&#\s]+', caseSensitive: false),
-      (m) => '${m.group(1)}****',
-    );
-  }
-
-  void _showClashUrlDialog(BuildContext context, ClashManager clash) {
-    final c = TextEditingController(text: clash.subscriptionUrl);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Clash 订阅地址'),
-        content: TextField(
-          controller: c,
-          decoration: const InputDecoration(
-            labelText: 'https://...',
-            hintText: '粘贴 Clash 订阅链接',
-          ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+        TextButton(
+          onPressed: () {
+            state.setProxy(
+              host: host.text.trim(),
+              port: int.tryParse(port.text) ?? 10809,
+            );
+            Navigator.pop(ctx);
+          },
+          child: const Text('保存'),
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          TextButton(
-            onPressed: () async {
-              await clash.setSubscriptionUrl(c.text);
-              await clash.refresh();
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('保存并拉取'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showProxyDialog(BuildContext context, AppState state) {
-    final host = TextEditingController(text: state.proxyHost);
-    final port = TextEditingController(text: '${state.proxyPort}');
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('代理设置'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: host,
-              decoration: const InputDecoration(labelText: '主机 / 域名'),
-            ),
-            TextField(
-              controller: port,
-              decoration: const InputDecoration(labelText: '端口'),
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: 8),
-            const Text('本机 SOCKS5 示例：127.0.0.1:10809',
-                style: TextStyle(fontSize: 11, color: AppTheme.subtext)),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          TextButton(
-            onPressed: () {
-              state.setProxy(
-                host: host.text.trim(),
-                port: int.tryParse(port.text) ?? 10809,
-              );
-              Navigator.pop(ctx);
-            },
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }
 
 class _TrafficCard extends StatefulWidget {
@@ -672,7 +838,8 @@ class _TrafficInfoTile extends StatelessWidget {
     if (unlimited) {
       title = '剩余流量：不限量';
     } else {
-      title = '剩余流量：${ClashManager.formatBytes(remaining ?? 0)} / 共 ${ClashManager.formatBytes(total ?? 0)}';
+      title =
+          '剩余流量：${ClashManager.formatBytes(remaining ?? 0)} / 共 ${ClashManager.formatBytes(total ?? 0)}';
     }
     final subtitle = '已用 ${ClashManager.formatBytes(used)}'
         '（上传 ${ClashManager.formatBytes(upload)} / 下载 ${ClashManager.formatBytes(download)}）'
