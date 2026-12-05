@@ -165,9 +165,10 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         "profile", "experimental", "sniffer", "host", "authentication"
     )
 
-    // 把 select 组 proxies 列表里的「故障转移」提到首位：
-    // 主组默认选第一项，改成 fallback 后单个节点连不上会自动切换。
-    private fun putFallbackFirst(line: String): String {
+    // 把 select 组 proxies 列表里的「自动选择」(url-test) 提到首位：
+    // 内核启动即并发测所有节点、直接选最快可用的，跳过 hk1 这类时通时断的坏节点。
+    // 不要用「故障转移」置顶——它按列表顺序逐个试，会每次先撞第一个坏节点再超时切换。
+    private fun putAutoFirst(line: String): String {
         val start = line.indexOf("proxies: [")
         if (start < 0) return line
         val from = start + "proxies: [".length
@@ -176,10 +177,10 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         val items = line.substring(from, end)
             .split(',')
             .map { it.trim() }
-            .filter { it.isNotEmpty() && it != "故障转移" }
+            .filter { it.isNotEmpty() && it != "自动选择" }
             .toMutableList()
         if (items.isEmpty()) return line
-        items.add(0, "故障转移")
+        items.add(0, "自动选择")
         return line.substring(0, from) + items.joinToString(", ") + line.substring(end)
     }
 
@@ -239,12 +240,12 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
             // 导致 url-test 判断所有节点失败、卡在默认坏节点上。
             // 只缩短探测间隔，让自动选路更快收敛。
             outLine = outLine.replace(Regex("interval:\\s*\\d+"), "interval: 120")
-            // 主 select 组默认选第一项；把「故障转移」提到首位，
-            // 这样某个节点连不上时内核会自动切下一个可用节点，
-            // 而不是卡在第一个坏节点上导致首页一直加载失败。
+            // 主 select 组默认选第一项；把「自动选择」(url-test) 提到首位，
+            // 内核启动即并发测速选最快可用节点，跳过时通时断的坏节点，
+            // 避免首页/登录页撞上 hk1 这种节点导致一直加载失败。
             if (outLine.contains("name: 一元机场") && outLine.contains("type: select") &&
-                outLine.contains("故障转移")) {
-                outLine = putFallbackFirst(outLine)
+                outLine.contains("自动选择")) {
+                outLine = putAutoFirst(outLine)
             }
             out.appendLine(outLine)
         }
