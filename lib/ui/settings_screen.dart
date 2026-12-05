@@ -11,6 +11,7 @@ import '../state/app_state.dart';
 import 'history_screen.dart';
 import 'login_screen.dart';
 import 'theme.dart';
+import 'traffic_dialog.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -530,19 +531,32 @@ class _TrafficCardState extends State<_TrafficCard> {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      leading: const Icon(Icons.data_usage, color: AppTheme.primary),
-      title: const Text('本机实时流量统计'),
-      subtitle: Text(
-        '本机已用流量：上行 ${_formatBytes(_tx)} / 下行 ${_formatBytes(_rx)}\n'
-        '统计本机 App 网络收发，含内置代理流量',
-        style: const TextStyle(fontSize: 11),
-      ),
-      isThreeLine: true,
-      trailing: TextButton(
-        onPressed: _reset,
-        child: const Text('重置统计'),
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          leading: const Icon(Icons.data_usage, color: AppTheme.primary),
+          title: const Text('本机实时流量统计'),
+          subtitle: Text(
+            '本机已用流量：上行 ${_formatBytes(_tx)} / 下行 ${_formatBytes(_rx)}\n'
+            '统计本机 App 网络收发，含内置代理流量',
+            style: const TextStyle(fontSize: 11),
+          ),
+          isThreeLine: true,
+          trailing: TextButton(
+            onPressed: _reset,
+            child: const Text('重置统计'),
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            icon: const Icon(Icons.show_chart, size: 16),
+            label: const Text('实时速度'),
+            onPressed: () => showTrafficDialog(context),
+          ),
+        ),
+      ],
     );
   }
 }
