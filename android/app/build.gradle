@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace "com.example.pixiv_client"
-    compileSdk 35
+    compileSdk 36
 
     ndkVersion "25.1.8937393"
 
