@@ -97,6 +97,18 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
   }
 
   @override
+  void dispose() {
+    try {
+      ProxyController.instance().clearProxyOverride().catchError((_) {
+        // 平台/低版本不支持时静默跳过。
+      });
+    } catch (_) {
+      // 平台实现不可用等同步异常同样静默跳过。
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final handler = _handleCode;
     return Scaffold(
@@ -141,6 +153,19 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                       userAgent: 'PixivAndroidApp/6.0.0',
                       javaScriptEnabled: true,
                     ),
+                    onWebViewCreated: (controller) async {
+                      try {
+                        await ProxyController.instance().setProxyOverride(
+                          settings: ProxySettings(
+                            proxyRules: <ProxyRule>[
+                              ProxyRule(url: ClashConfig.defaultMixedPort),
+                            ],
+                          ),
+                        );
+                      } catch (_) {
+                        // Android 之外的平台或低版本 WebView 不支持时静默跳过。
+                      }
+                    },
                     shouldOverrideUrlLoading: (controller, navigationAction) async {
                       final code = _extractCode(
                         navigationAction.request.url?.toString(),
