@@ -70,7 +70,12 @@ class VpnPlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
     }
 
     private fun emit(status: String) {
-        events?.success(status)
+        // EventSink 必须在主线程调用，否则 Flutter 引擎崩溃。
+        try {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                try { events?.success(status) } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {}
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {

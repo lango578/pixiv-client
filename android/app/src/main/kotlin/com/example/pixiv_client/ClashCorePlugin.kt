@@ -381,7 +381,15 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
 
     private fun emit(msg: String) {
         Log.i(TAG, msg)
-        events?.success(msg)
+        // EventSink 只能在主线程调用：后台日志线程直接 success() 会让 Flutter 崩溃。
+        // 统一 post 到主线程，并 try/catch 兜底，避免 Activity 销毁后 sink 失效抛错。
+        try {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                try { events?.success(msg) } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {
+            // 极端情况下连 post 都失败（进程退出中），只保留 logcat 证据
+        }
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
