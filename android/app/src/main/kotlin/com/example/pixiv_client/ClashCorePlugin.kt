@@ -165,6 +165,24 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
         "profile", "experimental", "sniffer", "host", "authentication"
     )
 
+    // 把 select 组 proxies 列表里的「故障转移」提到首位：
+    // 主组默认选第一项，改成 fallback 后单个节点连不上会自动切换。
+    private fun putFallbackFirst(line: String): String {
+        val start = line.indexOf("proxies: [")
+        if (start < 0) return line
+        val from = start + "proxies: [".length
+        val end = line.indexOf(']', from)
+        if (end < 0) return line
+        val items = line.substring(from, end)
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != "故障转移" }
+            .toMutableList()
+        if (items.isEmpty()) return line
+        items.add(0, "故障转移")
+        return line.substring(0, from) + items.joinToString(", ") + line.substring(end)
+    }
+
     private fun forceMixedPort(yaml: String, port: Int): String {
         // 占位节点（server: 0.0.0.0）必须剔除：内核 url-test 会把它当"最快"选中，
         // 导致所有流量 dial 0.0.0.0:443 失败（首页一直加载不出来的真正原因）。
@@ -214,9 +232,18 @@ class ClashCorePlugin : MethodChannel.MethodCallHandler, EventChannel.StreamHand
                         .replace(n, "")
                 }
             }
-            // gstatic 测速国内不可达，换成国内地址；缩短探测间隔
-            outLine = outLine.replace("gstatic.com/generate_204", "223.5.5.5")
-            outLine = outLine.replace(Regex("interval:\\s*\\d+"), "interval: 300")
+            // 探测 URL 保留订阅原值（如 http://www.gstatic.com/generate_204）。
+            // 之前改成国内 IP 会拼成 http://www.223.5.5.5 这种无效地址，
+            // 导致 url-test 判断所有节点失败、卡在默认坏节点上。
+            // 只缩短探测间隔，让自动选路更快收敛。
+            outLine = outLine.replace(Regex("interval:\\s*\\d+"), "interval: 120")
+            // 主 select 组默认选第一项；把「故障转移」提到首位，
+            // 这样某个节点连不上时内核会自动切下一个可用节点，
+            // 而不是卡在第一个坏节点上导致首页一直加载失败。
+            if (outLine.contains("name: 一元机场") && outLine.contains("type: select") &&
+                outLine.contains("故障转移")) {
+                outLine = putFallbackFirst(outLine)
+            }
             out.appendLine(outLine)
         }
         return out.toString()
