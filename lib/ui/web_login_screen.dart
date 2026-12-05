@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:provider/provider.dart';
@@ -26,6 +29,19 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
   String? _error;
   InAppWebViewController? _webController;
 
+  // 登录页必须先确认内置内核已监听 7890，否则 WebView 指向空端口会灰屏。
+  bool _coreReady = false;
+  bool _coreChecking = true;
+  Timer? _probeTimer;
+  Socket? _probeSocket;
+  int _probeAttempt = 0;
+
+  static const int _maxCoreProbeAttempts = 12;
+  static const Duration _probeInterval = Duration(seconds: 1);
+  static const Duration _probeConnectTimeout = Duration(seconds: 2);
+  static const String _coreNotReadyError =
+      '内置加速内核未就绪，登录页无法加载。请回到首页等加速启动完成（设置页可看内核状态），或检查网络后重试';
+
   // Pixiv 回调可能落在 accounts.pixiv.net/post-redirect?code=...，
   // 也可能落在 pixiv://account/login?code=... 或 URL fragment。
   static final RegExp _codePattern = RegExp(r'(?:[?&#]|^)code=([^&#\s]+)');
@@ -43,6 +59,63 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
         'client': 'pixiv-android',
       },
     ).toString();
+    _ensureCoreReady();
+  }
+
+  /// 轮询探测 127.0.0.1:7890，确认内核已真正监听后再允许加载 WebView。
+  /// 每秒一次、单次连接 2 秒超时，最多等 12 秒；超时只显示错误，不加载页面。
+  Future<void> _ensureCoreReady() async {
+    _probeTimer?.cancel();
+    _probeAttempt = 0;
+    if (mounted) {
+      setState(() {
+        _coreChecking = true;
+        _coreReady = false;
+        _error = null;
+      });
+    }
+    await _probeCoreOnce();
+  }
+
+  Future<void> _probeCoreOnce() async {
+    if (!mounted) return;
+    if (_coreReady) return;
+    if (_probeAttempt >= _maxCoreProbeAttempts) {
+      _probeTimer?.cancel();
+      if (mounted) {
+        setState(() {
+          _coreChecking = false;
+          _coreReady = false;
+        });
+      }
+      return;
+    }
+
+    _probeAttempt++;
+    try {
+      final socket = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        7890,
+        timeout: _probeConnectTimeout,
+      );
+      _probeSocket = socket;
+      socket.destroy();
+      _probeSocket = null;
+      if (!mounted) return;
+      _probeTimer?.cancel();
+      setState(() {
+        _coreReady = true;
+        _coreChecking = false;
+        _error = null;
+      });
+      return;
+    } catch (_) {
+      // 端口尚未监听或连接失败，继续下一轮探测。
+    }
+
+    if (!mounted) return;
+    _probeTimer?.cancel();
+    _probeTimer = Timer(_probeInterval, _probeCoreOnce);
   }
 
   /// 只接受 Pixiv 登录回调来源，避免把任意页面上的 code= 当授权码。
@@ -99,6 +172,10 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
 
   @override
   void dispose() {
+    _probeTimer?.cancel();
+    _probeTimer = null;
+    _probeSocket?.destroy();
+    _probeSocket = null;
     try {
       ProxyController.instance().clearProxyOverride().catchError((_) {
         // 平台/低版本不支持时静默跳过。
@@ -157,69 +234,107 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                 ),
               ),
             Expanded(
-              child: Stack(
-                children: [
-                  InAppWebView(
-                    initialSettings: InAppWebViewSettings(
-                      userAgent: 'PixivAndroidApp/6.0.0',
-                      javaScriptEnabled: true,
-                    ),
-                    onWebViewCreated: (controller) async {
-                      _webController = controller;
-                      // 关键：先设代理，再加载登录页。否则首屏走直连（国内打不开）→ 灰屏。
-                      try {
-                        await ProxyController.instance().setProxyOverride(
-                          settings: ProxySettings(
-                            proxyRules: <ProxyRule>[
-                              ProxyRule(url: ClashConfig.defaultMixedPort),
-                            ],
+              child: _coreChecking
+                  ? const Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          CircularProgressIndicator(),
+                          SizedBox(height: 16),
+                          Text(
+                            '正在启动加速内核…',
+                            style: TextStyle(fontSize: 14, color: AppTheme.subtext),
                           ),
-                        );
-                      } catch (_) {
-                        // Android 之外的平台或低版本 WebView 不支持时静默跳过。
-                      }
-                      // 代理设置完成后才加载，确保登录页走内核。
-                      controller.loadUrl(urlRequest: URLRequest(url: WebUri(_loginUrl)));
-                    },
-                    onLoadError: (controller, url, code, message) {
-                      if (mounted) {
-                        setState(() => _error = '页面加载失败（$code）：$message。请确认内置加速已开启后重试。');
-                      }
-                    },
-                    onLoadHttpError: (controller, url, statusCode, description) {
-                      if (mounted && statusCode >= 400) {
-                        setState(() => _error = '登录页返回 $statusCode，请稍后重试。');
-                      }
-                    },
-                    shouldOverrideUrlLoading: (controller, navigationAction) async {
-                      final code = _extractCode(
-                        navigationAction.request.url?.toString(),
-                      );
-                      if (code != null) {
-                        await handler(code);
-                        return NavigationActionPolicy.CANCEL;
-                      }
-                      return NavigationActionPolicy.ALLOW;
-                    },
-                    onLoadStart: (controller, url) {
-                      final code = _extractCode(url?.toString());
-                      if (code != null) handler(code);
-                    },
-                    onProgressChanged: (controller, progress) {
-                      if (!_busy && mounted) {
-                        setState(() => _progress = progress);
-                      }
-                    },
-                  ),
-                  if (_busy)
-                    const ColoredBox(
-                      color: Color(0x55FFFFFF),
-                      child: Center(
-                        child: CircularProgressIndicator(),
+                        ],
                       ),
-                    ),
-                ],
-              ),
+                    )
+                  : !_coreReady
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.cloud_off, size: 48, color: Colors.orange),
+                                const SizedBox(height: 12),
+                                Text(
+                                  _coreNotReadyError,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 13, color: AppTheme.subtext),
+                                ),
+                                const SizedBox(height: 16),
+                                ElevatedButton.icon(
+                                  onPressed: _ensureCoreReady,
+                                  icon: const Icon(Icons.refresh),
+                                  label: const Text('重试'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : Stack(
+                          children: [
+                            InAppWebView(
+                              initialSettings: InAppWebViewSettings(
+                                userAgent: 'PixivAndroidApp/6.0.0',
+                                javaScriptEnabled: true,
+                              ),
+                              onWebViewCreated: (controller) async {
+                                _webController = controller;
+                                // 关键：先设代理，再加载登录页。否则首屏走直连（国内打不开）→ 灰屏。
+                                try {
+                                  await ProxyController.instance().setProxyOverride(
+                                    settings: ProxySettings(
+                                      proxyRules: <ProxyRule>[
+                                        ProxyRule(url: ClashConfig.defaultMixedPort),
+                                      ],
+                                    ),
+                                  );
+                                } catch (_) {
+                                  // Android 之外的平台或低版本 WebView 不支持时静默跳过。
+                                }
+                                // 代理设置完成后才加载，确保登录页走内核。
+                                controller.loadUrl(urlRequest: URLRequest(url: WebUri(_loginUrl)));
+                              },
+                              onLoadError: (controller, url, code, message) {
+                                if (mounted) {
+                                  setState(() => _error = '页面加载失败（$code）：$message。请确认内置加速已开启后重试。');
+                                }
+                              },
+                              onLoadHttpError: (controller, url, statusCode, description) {
+                                if (mounted && statusCode >= 400) {
+                                  setState(() => _error = '登录页返回 $statusCode，请稍后重试。');
+                                }
+                              },
+                              shouldOverrideUrlLoading: (controller, navigationAction) async {
+                                final code = _extractCode(
+                                  navigationAction.request.url?.toString(),
+                                );
+                                if (code != null) {
+                                  await handler(code);
+                                  return NavigationActionPolicy.CANCEL;
+                                }
+                                return NavigationActionPolicy.ALLOW;
+                              },
+                              onLoadStart: (controller, url) {
+                                final code = _extractCode(url?.toString());
+                                if (code != null) handler(code);
+                              },
+                              onProgressChanged: (controller, progress) {
+                                if (!_busy && mounted) {
+                                  setState(() => _progress = progress);
+                                }
+                              },
+                            ),
+                            if (_busy)
+                              const ColoredBox(
+                                color: Color(0x55FFFFFF),
+                                child: Center(
+                                  child: CircularProgressIndicator(),
+                                ),
+                              ),
+                          ],
+                        ),
             ),
           ],
         ),
