@@ -335,6 +335,37 @@ class PixivClient {
     return Illust.listFromJson(body);
   }
 
+  /// 用户搜索预览：作者 + 该作者最新作品，直接对应 /v1/search/user 的 user_previews。
+  Future<List<UserPreview>> searchUserPreviews(String word,
+      {int offset = 0}) async {
+    final body = await _getJson('/v1/search/user', queryParameters: {
+      'word': word,
+      'offset': offset,
+      'limit': 20,
+      'filter': 'for_ios',
+    });
+    final list = (body['user_previews'] as List?) ?? const [];
+    return list
+        .whereType<Map>()
+        .map((e) => UserPreview.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// 只取作者的用户搜索，保留给只需要 PixivUser 的调用方。
+  Future<List<PixivUser>> searchUsers(String word) async =>
+      (await searchUserPreviews(word)).map((e) => e.user).toList();
+
+  Future<List<Novel>> userNovels(int userId,
+      {int offset = 0, int limit = 20}) async {
+    final body = await _getJson('/v1/user/novels', queryParameters: {
+      'userId': userId,
+      'offset': offset,
+      'limit': limit,
+      'filter': 'for_android',
+    });
+    return Novel.listFromJson(body);
+  }
+
   Future<List<Illust>> bookmarks({int? userId, int offset = 0}) async {
     final path = userId == null
         ? '/v1/illust/bookmark/list'
