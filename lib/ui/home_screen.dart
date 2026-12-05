@@ -89,21 +89,37 @@ class _HomeScreenState extends State<HomeScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (state.error != null) {
+      // Pixiv 官方 API(app-api.pixiv.net) 现在强制要求登录 token，
+      // 未登录时所有列表接口都返回 400。给明确引导，而不是甩一大段 DioException。
+      final needLogin = !state.loggedIn;
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.cloud_off, size: 48, color: AppTheme.subtext),
+              Icon(needLogin ? Icons.login : Icons.cloud_off,
+                  size: 48, color: AppTheme.subtext),
               const SizedBox(height: 12),
-              Text('加载失败：${state.error}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 13, color: AppTheme.subtext)),
+              Text(
+                needLogin
+                    ? '需要先登录 Pixiv 账号才能加载首页、收藏和搜索。请点下方按钮，用你的 refresh_token 登录。'
+                    : '加载失败，请检查网络或稍后重试：${state.error}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: AppTheme.subtext),
+              ),
               const SizedBox(height: 12),
-              ElevatedButton(
-                  onPressed: () => state.loadFeed(refresh: true),
-                  child: const Text('重试 / 请先登录')),
+              if (needLogin)
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.login),
+                  label: const Text('去登录'),
+                  onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const LoginScreen())),
+                )
+              else
+                ElevatedButton(
+                    onPressed: () => state.loadFeed(refresh: true),
+                    child: const Text('重试')),
             ],
           ),
         ),

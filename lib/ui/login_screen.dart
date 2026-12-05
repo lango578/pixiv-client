@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/client.dart';
-import '../core/vpn_bridge.dart';
 import 'theme.dart';
 
 /// 第三方客户端常用登录方式：用 refresh_token 换取令牌。
@@ -100,16 +99,11 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: () async {
-                await VpnBridge.instance.start(host: '127.0.0.1', port: 10809);
-              },
-              icon: const Icon(Icons.vpn_key_outlined),
-              label: const Text('先开启内置 VPN 加速'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppTheme.primary,
-                minimumSize: const Size(0, 44),
-              ),
+            const Text(
+              '提示：Pixiv 已强制要求登录后才能浏览。内置加速会在 App 启动时自动开启，'
+              '无需在这里手动开 VPN。若登录后仍加载失败，请到设置页点「测速并选最优」换一个节点。',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11, color: AppTheme.subtext, height: 1.5),
             ),
           ],
         ),
