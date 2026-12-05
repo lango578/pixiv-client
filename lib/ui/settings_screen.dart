@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/clash_manager.dart';
 import '../core/constants.dart';
+import '../core/traffic_bridge.dart';
 import '../state/app_state.dart';
 import 'history_screen.dart';
 import 'login_screen.dart';
@@ -77,6 +80,7 @@ class SettingsScreen extends StatelessWidget {
               child: Text(clash.error!,
                   style: const TextStyle(fontSize: 11, color: Colors.red)),
             ),
+          _TrafficInfoTile(clash: clash),
           Column(
             children: [
               if (clash.nodes.isNotEmpty) ...[
@@ -204,6 +208,7 @@ class SettingsScreen extends StatelessWidget {
 
           // ---- 加速 ----
           _Section(title: '网络加速（内置）'),
+          const _TrafficCard(),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Text(
@@ -377,6 +382,86 @@ class SettingsScreen extends StatelessWidget {
   }
 }
 
+class _TrafficCard extends StatefulWidget {
+  const _TrafficCard();
+
+  @override
+  State<_TrafficCard> createState() => _TrafficCardState();
+}
+
+class _TrafficCardState extends State<_TrafficCard> {
+  Timer? _timer;
+  int? _baseRx;
+  int? _baseTx;
+  int _rx = 0;
+  int _tx = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final data = await TrafficBridge.instance.getAppTraffic();
+    final rx = data['rx'] ?? 0;
+    final tx = data['tx'] ?? 0;
+    if (!mounted) return;
+    setState(() {
+      _baseRx ??= rx;
+      _baseTx ??= tx;
+      _rx = rx - _baseRx!;
+      _tx = tx - _baseTx!;
+      if (_rx < 0) _rx = 0;
+      if (_tx < 0) _tx = 0;
+    });
+  }
+
+  void _reset() {
+    setState(() {
+      _baseRx = null;
+      _baseTx = null;
+      _rx = 0;
+      _tx = 0;
+    });
+    _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: const Icon(Icons.data_usage, color: AppTheme.primary),
+      title: const Text('本机实时流量统计'),
+      subtitle: Text(
+        '本机已用流量：上行 ${_formatBytes(_tx)} / 下行 ${_formatBytes(_rx)}\n'
+        '统计本机 App 网络收发，含内置代理流量',
+        style: const TextStyle(fontSize: 11),
+      ),
+      isThreeLine: true,
+      trailing: TextButton(
+        onPressed: _reset,
+        child: const Text('重置统计'),
+      ),
+    );
+  }
+}
+
+String _formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  if (bytes < 1024 * 1024 * 1024) {
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+}
+
 class _Section extends StatelessWidget {
   final String title;
   const _Section({required this.title});
@@ -390,4 +475,95 @@ class _Section extends StatelessWidget {
                 fontWeight: FontWeight.bold,
                 color: AppTheme.primary)),
       );
+}
+
+/// 订阅流量信息条：展示剩余流量、已用流量、到期时间与已用占比进度条。
+class _TrafficInfoTile extends StatelessWidget {
+  final ClashManager clash;
+  const _TrafficInfoTile({required this.clash});
+
+  @override
+  Widget build(BuildContext context) {
+    final info = clash.trafficInfo;
+    if (info['hasData'] != true) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+        child: Text(
+          '流量信息：拉取订阅后显示',
+          style: TextStyle(fontSize: 12, color: AppTheme.subtext),
+        ),
+      );
+    }
+
+    final total = info['total'] as int?;
+    final used = info['used'] as int;
+    final upload = info['upload'] as int;
+    final download = info['download'] as int;
+    final unlimited = info['unlimited'] as bool;
+    final expireDate = info['expireDate'] as DateTime?;
+    final remaining = info['remaining'] as int?;
+
+    final String title;
+    if (unlimited) {
+      title = '剩余流量：不限量';
+    } else {
+      title = '剩余流量：${ClashManager.formatBytes(remaining ?? 0)} / 共 ${ClashManager.formatBytes(total ?? 0)}';
+    }
+    final subtitle = '已用 ${ClashManager.formatBytes(used)}'
+        '（上传 ${ClashManager.formatBytes(upload)} / 下载 ${ClashManager.formatBytes(download)}）'
+        '${expireDate == null ? '' : ' · 到期 ${_formatDate(expireDate)}'}';
+
+    final double progress;
+    if (unlimited) {
+      progress = 0;
+    } else if ((total ?? 0) <= 0) {
+      progress = 0;
+    } else {
+      progress = (used / total!).clamp(0.0, 1.0).toDouble();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppTheme.scaffold,
+          border: Border.all(color: AppTheme.divider),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.data_usage, size: 18, color: AppTheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(title,
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w600)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(subtitle,
+                style: const TextStyle(fontSize: 11, color: AppTheme.subtext)),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 6,
+                backgroundColor: AppTheme.divider,
+                color: progress >= 0.9 ? Colors.orange : AppTheme.primary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatDate(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 }

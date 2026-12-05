@@ -85,7 +85,55 @@ class ClashManager extends ChangeNotifier {
   String mixedPort = ClashConfig.defaultMixedPort;
   String? _rawProfile;
 
+  /// 订阅响应头 Subscription-Userinfo 解析出的流量信息（字节 + 到期 unix 秒）。
+  /// 离线时从 SharedPreferences 恢复上次成功拉取的结果。
+  int? subscriptionTotal;
+  int? subscriptionUpload;
+  int? subscriptionDownload;
+  int? subscriptionExpire;
+
   bool get hasProfile => nodes.isNotEmpty;
+
+  /// 把字节数格式化成人类可读的流量字符串（如 6041836590 → "5.63 GB"）。
+  static String formatBytes(int b) {
+    if (b < 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+    var value = b.toDouble();
+    var unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit++;
+    }
+    if (unit == 0) return '$b B';
+    return '${value.toStringAsFixed(2)} ${units[unit]}';
+  }
+
+  /// 供 UI 直接消费的流量快照：已用 / 剩余 / 总量 / 到期日期。
+  /// 无任何缓存数据时返回 null 值的 Map，UI 据此显示占位文案。
+  Map<String, dynamic> get trafficInfo {
+    final total = subscriptionTotal;
+    final upload = subscriptionUpload ?? 0;
+    final download = subscriptionDownload ?? 0;
+    final expire = subscriptionExpire;
+    final used = upload + download;
+    final unlimited = total == null || total <= 0;
+    final remaining = unlimited ? null : (total - used).clamp(0, total);
+    DateTime? expireDate;
+    if (expire != null && expire > 0) {
+      expireDate = DateTime.fromMillisecondsSinceEpoch(expire * 1000);
+    }
+    return {
+      'hasData': total != null || upload != 0 || download != 0 || expire != null,
+      'total': total,
+      'upload': upload,
+      'download': download,
+      'expire': expire,
+      'used': used,
+      'remaining': remaining,
+      'unlimited': unlimited,
+      'expireDate': expireDate,
+    };
+  }
 
   /// 是否能把当前订阅交给内核启动；解析失败但缓存有原始 YAML 时也可启动。
   bool get hasUsableProfile =>
@@ -122,6 +170,11 @@ class ClashManager extends ChangeNotifier {
         prefs.getString(PrefKeys.clashSubscriptionUrl) ??
             ClashConfig.builtInSubscriptionUrl;
     selectedNodeName = prefs.getString(PrefKeys.clashSelectedNode);
+    // 恢复上次拉取的订阅流量信息，离线也能显示。
+    subscriptionUpload = prefs.getInt('clash.sub_upload');
+    subscriptionDownload = prefs.getInt('clash.sub_download');
+    subscriptionTotal = prefs.getInt('clash.sub_total');
+    subscriptionExpire = prefs.getInt('clash.sub_expire');
     final raw = prefs.getString(PrefKeys.clashProfile);
     if (raw != null && raw.isNotEmpty) {
       _rawProfile = raw;
@@ -154,6 +207,7 @@ class ClashManager extends ChangeNotifier {
       final r = await _dio.get<String>(subscriptionUrl);
       final text = r.data ?? '';
       await prefs.setString(PrefKeys.clashProfile, text);
+      _parseSubscriptionUserinfo(r.headers.value('Subscription-Userinfo'));
       _rawProfile = text;
       _applyRaw(text);
       return true;
@@ -165,6 +219,39 @@ class ClashManager extends ChangeNotifier {
       loading = false;
       notifyListeners();
     }
+  }
+
+  /// 解析订阅响应头里的流量信息，例如：
+  /// upload=287672766; download=6041836590; total=536870912000; expire=1812600346
+  /// 只覆盖本次响应里实际出现的字段，未返回的字段保留上次缓存，便于离线展示。
+  Future<void> _parseSubscriptionUserinfo(String? header) async {
+    if (header == null || header.trim().isEmpty) return;
+    final matches = RegExp(r'(\w+)\s*=\s*(\d+)').allMatches(header);
+    var found = false;
+    for (final m in matches) {
+      final key = m.group(1)?.toLowerCase();
+      final value = int.tryParse(m.group(2) ?? '');
+      if (value == null) continue;
+      switch (key) {
+        case 'upload':
+          subscriptionUpload = value;
+          await prefs.setInt('clash.sub_upload', value);
+          found = true;
+        case 'download':
+          subscriptionDownload = value;
+          await prefs.setInt('clash.sub_download', value);
+          found = true;
+        case 'total':
+          subscriptionTotal = value;
+          await prefs.setInt('clash.sub_total', value);
+          found = true;
+        case 'expire':
+          subscriptionExpire = value;
+          await prefs.setInt('clash.sub_expire', value);
+          found = true;
+      }
+    }
+    if (found) notifyListeners();
   }
 
   void _applyRaw(String raw, {bool notify = true}) {
