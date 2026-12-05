@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:provider/provider.dart';
 
+import '../core/clash_manager.dart';
 import '../core/client.dart';
 import '../core/constants.dart';
 import 'theme.dart';
@@ -28,6 +29,13 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
   bool _handlingCode = false;
   String? _error;
   InAppWebViewController? _webController;
+
+  // 网络类加载失败时自动切节点的重试状态（最多 2 次）。
+  int _networkRetryCount = 0;
+  bool _switchingNode = false;
+  bool _handlingLoadError = false;
+  String? _notice;
+  ClashManager? _clashManager;
 
   // 登录页必须先确认内置内核已监听 7890，否则 WebView 指向空端口会灰屏。
   bool _coreReady = false;
@@ -150,6 +158,95 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
     return null;
   }
 
+  /// 保存 Provider 里的 ClashManager 引用，避免在 WebView 异步回调里访问 BuildContext。
+  void _cacheClashManager() {
+    if (_clashManager != null) return;
+    try {
+      _clashManager = context.read<ClashManager>();
+    } catch (_) {
+      // Provider 不可用时只保留原有错误展示，不影响登录主流程。
+    }
+  }
+
+  /// 判断是否为网络类加载错误：命中原生 error code 或 message 关键字。
+  static bool _isNetworkLoadError(int code, String message) {
+    // Android WebView 的 onLoadError 给的是 ERROR_* 常量（小负值）；
+    // 同时兼容 Chromium net::ERR_* 的数字码（部分平台会透传）。
+    const networkCodes = <int>{
+      -2, // Android ERROR_HOST_LOOKUP / net::ERR_NAME_NOT_RESOLVED
+      -5, // ERROR_PROXY_AUTHENTICATION
+      -6, // ERROR_CONNECT
+      -7, // ERROR_IO（ERR_CONNECTION_CLOSED / ERR_CONNECTION_RESET 落这里）
+      -8, // ERROR_TIMEOUT
+      -100, // net::ERR_CONNECTION_RESET
+      -101, // net::ERR_CONNECTION_ABORTED
+      -102, // net::ERR_CONNECTION_REFUSED
+      -105, // net::ERR_NAME_NOT_RESOLVED
+      -106, // net::ERR_INTERNET_DISCONNECTED
+      -323, // net::ERR_PROXY_CONNECTION_FAILED
+    };
+    if (networkCodes.contains(code)) return true;
+    final upper = message.toUpperCase();
+    return upper.contains('CONNECTION') ||
+        upper.contains('TIMEOUT') ||
+        upper.contains('TIMED_OUT') ||
+        upper.contains('RESET') ||
+        upper.contains('PROXY');
+  }
+
+  /// 内核切节点会重启 7890 端口，等待端口恢复后再 reload。
+  Future<void> _waitForCorePort() async {
+    for (var i = 0; i < 20; i++) {
+      if (!mounted) return;
+      try {
+        final socket = await Socket.connect(
+          InternetAddress.loopbackIPv4,
+          7890,
+          timeout: const Duration(milliseconds: 500),
+        );
+        socket.destroy();
+        return;
+      } catch (_) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+    }
+  }
+
+  /// 自动切到最快节点并重试当前页。
+  Future<void> _retryWithBestNode() async {
+    if (_handlingLoadError || _switchingNode || !mounted) return;
+    _handlingLoadError = true;
+    _switchingNode = true;
+    if (mounted) {
+      setState(() {
+        _error = null;
+        _notice = '网络不稳定，正在自动切换节点重试（${_networkRetryCount + 1}/2）…';
+      });
+    }
+    try {
+      _cacheClashManager();
+      final manager = _clashManager;
+      if (manager != null) {
+        try {
+          await manager.autoSwitchOnSlow();
+        } catch (_) {
+          // 切节点失败仍尝试 reload：可能节点已经恢复正常。
+        }
+      }
+      await _waitForCorePort();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (!mounted) return;
+      setState(() {
+        _networkRetryCount++;
+        _notice = '网络不稳定，已自动切换节点重试（$_networkRetryCount/2）';
+      });
+      _webController?.reload();
+    } finally {
+      _switchingNode = false;
+      _handlingLoadError = false;
+    }
+  }
+
   Future<void> _handleCode(String code) async {
     if (_handlingCode) return;
     _handlingCode = true;
@@ -168,6 +265,12 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _cacheClashManager();
   }
 
   @override
@@ -214,6 +317,12 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                 style: TextStyle(fontSize: 13, color: AppTheme.subtext),
               ),
             ),
+            if (_notice != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(_notice!,
+                    style: const TextStyle(fontSize: 12, color: Colors.orange)),
+              ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -224,10 +333,16 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                           style: const TextStyle(fontSize: 12, color: Colors.red)),
                     ),
                     TextButton(
-                      onPressed: () {
-                        setState(() => _error = null);
-                        _webController?.reload();
-                      },
+                      onPressed: _switchingNode
+                          ? null
+                          : () {
+                              setState(() {
+                                _error = null;
+                                _notice = null;
+                                _networkRetryCount = 0;
+                              });
+                              _retryWithBestNode();
+                            },
                       child: const Text('重试'),
                     ),
                   ],
@@ -297,9 +412,16 @@ class _WebLoginScreenState extends State<WebLoginScreen> {
                                 controller.loadUrl(urlRequest: URLRequest(url: WebUri(_loginUrl)));
                               },
                               onLoadError: (controller, url, code, message) {
-                                if (mounted) {
-                                  setState(() => _error = '页面加载失败（$code）：$message。请确认内置加速已开启后重试。');
+                                if (!mounted || _handlingLoadError) return;
+                                if (_isNetworkLoadError(code, message) &&
+                                    _networkRetryCount < 2) {
+                                  _retryWithBestNode();
+                                  return;
                                 }
+                                setState(() {
+                                  _notice = null;
+                                  _error = '页面加载失败（$code）：$message。请确认内置加速已开启后重试。';
+                                });
                               },
                               onLoadHttpError: (controller, url, statusCode, description) {
                                 if (mounted && statusCode >= 400) {
